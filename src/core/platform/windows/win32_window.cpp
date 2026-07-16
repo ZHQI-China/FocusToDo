@@ -1,0 +1,325 @@
+#ifdef _WIN32
+
+#include "platform/windows/win32_window.h"
+
+#include "imgui.h"
+#include "imgui_impl_win32.h"
+
+#include <algorithm>
+#include <windowsx.h>
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
+    HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+
+namespace focustodo {
+namespace {
+
+constexpr wchar_t kWindowClassName[] = L"FocusToDo.MainWindow";
+constexpr int kResizeBorder = 8;
+constexpr int kTitleBarHeight = 56;
+
+RECT AnchoredRect(
+    const RECT& current, int targetWidth, int targetHeight,
+    WindowAnchor anchor) {
+    RECT target{};
+    switch (anchor) {
+    case WindowAnchor::TopLeft:
+        target.left = current.left;
+        target.top = current.top;
+        break;
+    case WindowAnchor::TopRight:
+        target.left = current.right - targetWidth;
+        target.top = current.top;
+        break;
+    case WindowAnchor::BottomLeft:
+        target.left = current.left;
+        target.top = current.bottom - targetHeight;
+        break;
+    case WindowAnchor::BottomRight:
+        target.left = current.right - targetWidth;
+        target.top = current.bottom - targetHeight;
+        break;
+    case WindowAnchor::Center:
+        target.left = current.left +
+            ((current.right - current.left) - targetWidth) / 2;
+        target.top = current.top +
+            ((current.bottom - current.top) - targetHeight) / 2;
+        break;
+    }
+    target.right = target.left + targetWidth;
+    target.bottom = target.top + targetHeight;
+    return target;
+}
+
+void KeepRectInWorkArea(HWND window, RECT& target) {
+    MONITORINFO monitor_info{sizeof(monitor_info)};
+    if (!GetMonitorInfoW(
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+            &monitor_info)) {
+        return;
+    }
+    const RECT& work = monitor_info.rcWork;
+    const int width = target.right - target.left;
+    const int height = target.bottom - target.top;
+    target.left = width <= work.right - work.left
+        ? std::clamp(target.left, work.left, work.right - width)
+        : work.left;
+    target.top = height <= work.bottom - work.top
+        ? std::clamp(target.top, work.top, work.bottom - height)
+        : work.top;
+    target.right = target.left + width;
+    target.bottom = target.top + height;
+}
+
+} // namespace
+
+Win32Window::Win32Window()
+    : instance_(GetModuleHandleW(nullptr)) {}
+
+Win32Window::~Win32Window() {
+    if (window_ != nullptr) {
+        DestroyWindow(window_);
+        window_ = nullptr;
+    }
+    if (instance_ != nullptr) {
+        UnregisterClassW(kWindowClassName, instance_);
+    }
+}
+
+bool Win32Window::create() {
+    ImGui_ImplWin32_EnableDpiAwareness();
+
+    WNDCLASSEXW window_class{};
+    window_class.cbSize = sizeof(window_class);
+    window_class.style = CS_OWNDC;
+    window_class.lpfnWndProc = StaticWindowProc;
+    window_class.hInstance = instance_;
+    window_class.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+    window_class.lpszClassName = kWindowClassName;
+    if (RegisterClassExW(&window_class) == 0) {
+        return false;
+    }
+
+    constexpr DWORD style =
+        WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+    constexpr DWORD extended_style =
+        WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP;
+
+    window_ = CreateWindowExW(
+        extended_style, kWindowClassName, L"FocusToDo", style,
+        home_rect_.left, home_rect_.top,
+        home_rect_.right - home_rect_.left,
+        home_rect_.bottom - home_rect_.top,
+        nullptr, nullptr, instance_, this);
+    running_ = window_ != nullptr;
+    return running_;
+}
+
+void Win32Window::show() {
+    ShowWindow(window_, SW_SHOWDEFAULT);
+    UpdateWindow(window_);
+}
+
+bool Win32Window::pollEvents() {
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+        if (message.message == WM_QUIT) {
+            running_ = false;
+        }
+    }
+    return running_;
+}
+
+void* Win32Window::nativeHandle() const {
+    return window_;
+}
+
+ResizeEvent Win32Window::takeResizeEvent() {
+    ResizeEvent result = resize_event_;
+    resize_event_.pending = false;
+    return result;
+}
+
+bool Win32Window::initializeImGuiBackend() {
+    imgui_initialized_ = ImGui_ImplWin32_Init(window_);
+    return imgui_initialized_;
+}
+
+void Win32Window::newImGuiFrame() {
+    ImGui_ImplWin32_NewFrame();
+}
+
+void Win32Window::shutdownImGuiBackend() {
+    if (imgui_initialized_) {
+        ImGui_ImplWin32_Shutdown();
+        imgui_initialized_ = false;
+    }
+}
+
+void Win32Window::setMode(WindowMode mode, WindowAnchor anchor) {
+    if (mode_ == mode || window_ == nullptr) {
+        return;
+    }
+
+    RECT current{};
+    GetWindowRect(window_, &current);
+    if (mode_ == WindowMode::Home) {
+        home_rect_ = current;
+    } else {
+        desktop_rect_ = current;
+    }
+    mode_ = mode;
+
+    const RECT saved_target =
+        mode == WindowMode::Home ? home_rect_ : desktop_rect_;
+    const int target_width = saved_target.right - saved_target.left;
+    const int target_height = saved_target.bottom - saved_target.top;
+    RECT target = AnchoredRect(current, target_width, target_height, anchor);
+    KeepRectInWorkArea(window_, target);
+
+    const LONG_PTR extended_style = mode == WindowMode::Home
+        ? WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP
+        : WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP;
+    SetWindowLongPtrW(window_, GWL_EXSTYLE, extended_style);
+    SetWindowPos(
+        window_, always_on_top_ ? HWND_TOPMOST : HWND_NOTOPMOST,
+        target.left, target.top,
+        target.right - target.left, target.bottom - target.top,
+        SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+}
+
+void Win32Window::setAlwaysOnTop(bool enabled) {
+    always_on_top_ = enabled;
+    SetWindowPos(
+        window_, enabled ? HWND_TOPMOST : HWND_NOTOPMOST,
+        0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void Win32Window::setMinimalMode(bool enabled) {
+    minimal_mode_ = enabled;
+}
+
+void Win32Window::minimize() {
+    ShowWindow(window_, SW_MINIMIZE);
+}
+
+void Win32Window::maximizeOrRestore() {
+    ShowWindow(window_, IsZoomed(window_) ? SW_RESTORE : SW_MAXIMIZE);
+}
+
+void Win32Window::requestClose() {
+    PostMessageW(window_, WM_CLOSE, 0, 0);
+}
+
+LRESULT CALLBACK Win32Window::StaticWindowProc(
+    HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    Win32Window* self = reinterpret_cast<Win32Window*>(
+        GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+        self = static_cast<Win32Window*>(create->lpCreateParams);
+        self->window_ = window;
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    return self != nullptr
+        ? self->windowProc(message, wParam, lParam)
+        : DefWindowProcW(window, message, wParam, lParam);
+}
+
+LRESULT Win32Window::windowProc(UINT message, WPARAM wParam, LPARAM lParam) {
+    if (ImGui::GetCurrentContext() != nullptr &&
+        ImGui_ImplWin32_WndProcHandler(window_, message, wParam, lParam)) {
+        return true;
+    }
+
+    switch (message) {
+    case WM_NCCALCSIZE:
+        if (wParam == TRUE) return 0;
+        break;
+    case WM_NCHITTEST:
+        return hitTest(lParam);
+    case WM_GETMINMAXINFO: {
+        auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
+        info->ptMinTrackSize = mode_ == WindowMode::Home
+            ? POINT{860, 560}
+            : POINT{360, 420};
+        if (mode_ == WindowMode::Home) {
+            MONITORINFO monitor_info{sizeof(monitor_info)};
+            GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor_info);
+            info->ptMaxPosition.x = monitor_info.rcWork.left - monitor_info.rcMonitor.left;
+            info->ptMaxPosition.y = monitor_info.rcWork.top - monitor_info.rcMonitor.top;
+            info->ptMaxSize.x = monitor_info.rcWork.right - monitor_info.rcWork.left;
+            info->ptMaxSize.y = monitor_info.rcWork.bottom - monitor_info.rcWork.top;
+        }
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
+        SetWindowPos(
+            window_, nullptr, suggested->left, suggested->top,
+            suggested->right - suggested->left,
+            suggested->bottom - suggested->top,
+            SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
+    case WM_SIZE:
+        if (wParam != SIZE_MINIMIZED) {
+            resize_event_ = {
+                static_cast<unsigned int>(LOWORD(lParam)),
+                static_cast<unsigned int>(HIWORD(lParam)),
+                true,
+            };
+        }
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_SYSCOMMAND:
+        if ((wParam & 0xfff0) == SC_KEYMENU) return 0;
+        break;
+    case WM_CLOSE:
+        DestroyWindow(window_);
+        window_ = nullptr;
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    default:
+        break;
+    }
+    return DefWindowProcW(window_, message, wParam, lParam);
+}
+
+LRESULT Win32Window::hitTest(LPARAM lParam) const {
+    POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    ScreenToClient(window_, &cursor);
+    RECT client{};
+    GetClientRect(window_, &client);
+
+    if (!IsZoomed(window_)) {
+        const bool left = cursor.x < kResizeBorder;
+        const bool right = cursor.x >= client.right - kResizeBorder;
+        const bool top = cursor.y < kResizeBorder;
+        const bool bottom = cursor.y >= client.bottom - kResizeBorder;
+        if (top && left) return HTTOPLEFT;
+        if (top && right) return HTTOPRIGHT;
+        if (bottom && left) return HTBOTTOMLEFT;
+        if (bottom && right) return HTBOTTOMRIGHT;
+        if (left) return HTLEFT;
+        if (right) return HTRIGHT;
+        if (top) return HTTOP;
+        if (bottom) return HTBOTTOM;
+    }
+
+    const int control_width = 176;
+    if (!minimal_mode_ && cursor.y < kTitleBarHeight &&
+        cursor.x < client.right - control_width) {
+        return HTCAPTION;
+    }
+    return HTCLIENT;
+}
+
+} // namespace focustodo
+
+#endif

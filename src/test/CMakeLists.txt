@@ -10,11 +10,14 @@ foreach(CPP_FILE IN LISTS TEST_SOURCES)
     # (如果 IMGUI_HEADERS 在 Linux 下为空，CMake 会自动忽略，不会报错)
     add_executable(${CPP_FILE_NAME} 
         ${CPP_FILE}
-        ${CORE_SOURCES}
-        ${CORE_HEADERS}
         ${IMGUI_SOURCES}
         ${IMGUI_HEADERS} 
     )
+
+    if(CPP_FILE_NAME STREQUAL "test02-node_status")
+        target_sources(${CPP_FILE_NAME} PRIVATE
+            ${CMAKE_SOURCE_DIR}/src/core/service/node_service.cpp)
+    endif()
 
     if(WIN32)
         target_link_libraries(${CPP_FILE_NAME} PRIVATE d3d11 dxgi)

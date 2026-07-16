@@ -1,0 +1,218 @@
+#include "storage/json_repository.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cstdlib>
+#include <fstream>
+#include <algorithm>
+#include <array>
+
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#elif defined(__linux__)
+#include <unistd.h>
+#endif
+
+namespace focustodo {
+namespace {
+
+std::string ToString(NodeType type) {
+    switch (type) {
+    case NodeType::Project: return "project";
+    case NodeType::Task: return "task";
+    default: return "note";
+    }
+}
+
+NodeType NodeTypeFromString(const std::string& value) {
+    if (value == "project") return NodeType::Project;
+    if (value == "task") return NodeType::Task;
+    return NodeType::Note;
+}
+
+std::string ToString(TaskStatus status) {
+    switch (status) {
+    case TaskStatus::Todo: return "todo";
+    case TaskStatus::Doing: return "doing";
+    case TaskStatus::Done: return "done";
+    default: return "none";
+    }
+}
+
+TaskStatus TaskStatusFromString(const std::string& value) {
+    if (value == "todo") return TaskStatus::Todo;
+    if (value == "doing") return TaskStatus::Doing;
+    if (value == "review") return TaskStatus::Doing;
+    if (value == "done") return TaskStatus::Done;
+    return TaskStatus::None;
+}
+
+std::string ToString(WindowAnchor anchor) {
+    switch (anchor) {
+    case WindowAnchor::TopLeft: return "top-left";
+    case WindowAnchor::BottomLeft: return "bottom-left";
+    case WindowAnchor::BottomRight: return "bottom-right";
+    case WindowAnchor::Center: return "center";
+    default: return "top-right";
+    }
+}
+
+WindowAnchor WindowAnchorFromString(const std::string& value) {
+    if (value == "top-left") return WindowAnchor::TopLeft;
+    if (value == "bottom-left") return WindowAnchor::BottomLeft;
+    if (value == "bottom-right") return WindowAnchor::BottomRight;
+    if (value == "center") return WindowAnchor::Center;
+    return WindowAnchor::TopRight;
+}
+
+std::filesystem::path ExecutableDirectory() {
+#ifdef _WIN32
+    std::array<wchar_t, 32768> path{};
+    const DWORD length = GetModuleFileNameW(
+        nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (length > 0 && length < path.size()) {
+        return std::filesystem::path(path.data()).parent_path();
+    }
+#elif defined(__linux__)
+    std::array<char, 4096> path{};
+    const ssize_t length = readlink("/proc/self/exe", path.data(), path.size() - 1);
+    if (length > 0) {
+        path[static_cast<std::size_t>(length)] = '\0';
+        return std::filesystem::path(path.data()).parent_path();
+    }
+#endif
+    return std::filesystem::current_path();
+}
+
+std::filesystem::path ApplicationDataDirectory() {
+    return ExecutableDirectory() / "data";
+}
+
+} // namespace
+
+JsonRepository::JsonRepository()
+    : data_path_(ApplicationDataDirectory() / "data.json"),
+      settings_path_(ApplicationDataDirectory() / "settings.json") {}
+
+bool JsonRepository::load(std::vector<Node>& nodes) const {
+    try {
+        if (!std::filesystem::exists(data_path_)) {
+            return false;
+        }
+
+        std::ifstream input(data_path_);
+        nlohmann::json root;
+        input >> root;
+
+        std::vector<Node> loaded;
+        for (const auto& item : root.value("nodes", nlohmann::json::array())) {
+            Node node;
+            node.id = item.value("id", "");
+            node.parentId = item.value("parentId", "");
+            node.title = item.value("title", "未命名节点");
+            node.type = NodeTypeFromString(item.value("type", "note"));
+            node.status = TaskStatusFromString(item.value("status", "none"));
+            node.tags = item.value("tags", std::vector<std::string>{});
+            if (!node.id.empty()) {
+                loaded.push_back(std::move(node));
+            }
+        }
+        nodes = std::move(loaded);
+        return !nodes.empty();
+    } catch (...) {
+        return false;
+    }
+}
+
+bool JsonRepository::save(const std::vector<Node>& nodes) const {
+    try {
+        std::filesystem::create_directories(data_path_.parent_path());
+        nlohmann::json root;
+        root["version"] = 1;
+        root["nodes"] = nlohmann::json::array();
+        for (const Node& node : nodes) {
+            root["nodes"].push_back({
+                {"id", node.id},
+                {"parentId", node.parentId},
+                {"title", node.title},
+                {"type", ToString(node.type)},
+                {"status", ToString(node.status)},
+                {"tags", node.tags},
+            });
+        }
+
+        const std::filesystem::path temporary = data_path_.string() + ".tmp";
+        {
+            std::ofstream output(temporary, std::ios::trunc);
+            output << root.dump(2);
+        }
+        std::error_code error;
+        std::filesystem::remove(data_path_, error);
+        std::filesystem::rename(temporary, data_path_);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool JsonRepository::loadSettings(AppState& state) const {
+    try {
+        if (!std::filesystem::exists(settings_path_)) {
+            return false;
+        }
+        std::ifstream input(settings_path_);
+        nlohmann::json root;
+        input >> root;
+        state.panelOpacityPercent = std::clamp(
+            root.value("panelOpacityPercent", state.panelOpacityPercent), 35, 100);
+        state.themeStyle = root.value("theme", std::string("dark")) == "light"
+            ? ThemeStyle::Light
+            : ThemeStyle::Dark;
+        state.windowAnchor = WindowAnchorFromString(
+            root.value("windowAnchor", std::string("top-right")));
+        state.fontSize = std::clamp(
+            root.value("fontSize", state.fontSize), 14.0f, 30.0f);
+        state.showHoverHelp = root.value("showHoverHelp", state.showHoverHelp);
+        state.desktopDefaultAlwaysOnTop = root.value(
+            "desktopDefaultAlwaysOnTop", state.desktopDefaultAlwaysOnTop);
+        state.minimalAutoAlwaysOnTop = root.value(
+            "minimalAutoAlwaysOnTop", state.minimalAutoAlwaysOnTop);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool JsonRepository::saveSettings(const AppState& state) const {
+    try {
+        std::filesystem::create_directories(settings_path_.parent_path());
+        nlohmann::json root = {
+            {"version", 1},
+            {"panelOpacityPercent", state.panelOpacityPercent},
+            {"theme", state.themeStyle == ThemeStyle::Light ? "light" : "dark"},
+            {"windowAnchor", ToString(state.windowAnchor)},
+            {"fontSize", state.fontSize},
+            {"showHoverHelp", state.showHoverHelp},
+            {"desktopDefaultAlwaysOnTop", state.desktopDefaultAlwaysOnTop},
+            {"minimalAutoAlwaysOnTop", state.minimalAutoAlwaysOnTop},
+        };
+        const std::filesystem::path temporary = settings_path_.string() + ".tmp";
+        {
+            std::ofstream output(temporary, std::ios::trunc);
+            output << root.dump(2);
+        }
+        std::error_code error;
+        std::filesystem::remove(settings_path_, error);
+        std::filesystem::rename(temporary, settings_path_);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+const std::filesystem::path& JsonRepository::dataPath() const {
+    return data_path_;
+}
+
+} // namespace focustodo

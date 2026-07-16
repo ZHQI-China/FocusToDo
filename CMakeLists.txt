@@ -69,7 +69,7 @@ add_subdirectory ("src/test")
 # ==========================================
 # 主程序
 # ==========================================
-add_executable(MainUI
+add_executable(FocusToDo
     src/main.cpp
     ${CORE_SOURCES}
     ${CORE_HEADERS}
@@ -81,3 +81,9 @@ add_executable(MainUI
 # ==========================================
 # 链接库配置 (分发)
 # ==========================================
+if(WIN32)
+    set_target_properties(FocusToDo PROPERTIES WIN32_EXECUTABLE TRUE)
+    target_link_libraries(FocusToDo PRIVATE d3d11 dxgi dcomp dwmapi)
+else()
+    target_link_libraries(FocusToDo PRIVATE spdlog::spdlog nlohmann_json::nlohmann_json)
+endif()

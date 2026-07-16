@@ -1,0 +1,871 @@
+#include "ui/ui_root.h"
+
+#include "imgui.h"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace focustodo {
+namespace {
+
+constexpr float kTitleBarHeight = 56.0f;
+constexpr float kNodeButtonSize = 27.0f;
+constexpr float kResizeGutterHeight = 10.0f;
+constexpr ImVec4 kAccent(0.32f, 0.42f, 0.96f, 1.0f);
+constexpr ImVec4 kEditableStatusColor(0.66f, 0.48f, 0.96f, 1.0f);
+constexpr ImVec4 kDerivedStatusColor(0.56f, 0.60f, 0.68f, 1.0f);
+constexpr ImVec4 kCompletedStatusColor(0.18f, 0.92f, 0.40f, 1.0f);
+
+float NodeRowHeight() {
+    return std::max(kNodeButtonSize, ImGui::GetFontSize() + 6.0f);
+}
+
+bool IsInternalTag(const std::string& tag) {
+    return tag == "#project" || tag == "#inbox";
+}
+
+std::string NormalizeCustomTag(const char* value) {
+    std::string tag = value != nullptr ? value : "";
+    const std::size_t first = tag.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    const std::size_t last = tag.find_last_not_of(" \t\r\n");
+    tag = tag.substr(first, last - first + 1);
+    if (tag.front() != '#') tag.insert(tag.begin(), '#');
+    return IsInternalTag(tag) ? std::string{} : tag;
+}
+
+enum class TitleIcon {
+    Home,
+    Desktop,
+    Pin,
+    Minimal,
+    Minimize,
+    Maximize,
+    Close,
+};
+
+bool DrawTitleIconButton(
+    const char* id, TitleIcon icon, const char* tooltip,
+    bool active = false, bool danger = false) {
+    constexpr float size = 42.0f;
+    ImGui::InvisibleButton(id, ImVec2(size, size));
+    const bool clicked = ImGui::IsItemClicked();
+    const bool hovered = ImGui::IsItemHovered();
+    const ImVec2 minimum = ImGui::GetItemRectMin();
+    const ImVec2 maximum = ImGui::GetItemRectMax();
+    const ImVec2 center(
+        (minimum.x + maximum.x) * 0.5f,
+        (minimum.y + maximum.y) * 0.5f);
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    if (hovered || active) {
+        const ImU32 background = danger && hovered
+            ? IM_COL32(220, 48, 58, 235)
+            : ImGui::GetColorU32(
+                hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Header);
+        draw_list->AddRectFilled(minimum, maximum, background, 7.0f);
+    }
+    const ImU32 color = ImGui::GetColorU32(
+        active ? kAccent : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    constexpr float thickness = 2.0f;
+
+    switch (icon) {
+    case TitleIcon::Home: {
+        const ImVec2 roof[] = {
+            ImVec2(center.x - 9.0f, center.y - 1.0f),
+            ImVec2(center.x, center.y - 10.0f),
+            ImVec2(center.x + 9.0f, center.y - 1.0f),
+        };
+        draw_list->AddPolyline(roof, 3, color, 0, thickness);
+        draw_list->AddRect(
+            ImVec2(center.x - 7.0f, center.y - 1.0f),
+            ImVec2(center.x + 7.0f, center.y + 9.0f), color, 1.5f, 0, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x, center.y + 3.0f),
+            ImVec2(center.x, center.y + 9.0f), color, thickness);
+        break;
+    }
+    case TitleIcon::Desktop:
+        draw_list->AddRect(
+            ImVec2(center.x - 10.0f, center.y - 8.0f),
+            ImVec2(center.x + 10.0f, center.y + 6.0f), color, 2.0f, 0, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x, center.y + 6.0f),
+            ImVec2(center.x, center.y + 10.0f), color, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x - 6.0f, center.y + 10.0f),
+            ImVec2(center.x + 6.0f, center.y + 10.0f), color, thickness);
+        draw_list->AddCircleFilled(
+            ImVec2(center.x + 6.0f, center.y + 2.0f), 1.5f, color);
+        break;
+    case TitleIcon::Pin: {
+        const ImVec2 body[] = {
+            ImVec2(center.x - 5.0f, center.y - 9.0f),
+            ImVec2(center.x + 5.0f, center.y - 9.0f),
+            ImVec2(center.x + 4.0f, center.y),
+            ImVec2(center.x + 8.0f, center.y + 4.0f),
+            ImVec2(center.x - 8.0f, center.y + 4.0f),
+            ImVec2(center.x - 4.0f, center.y),
+        };
+        if (active) {
+            draw_list->AddConvexPolyFilled(body, 6, color);
+        } else {
+            draw_list->AddPolyline(body, 6, color, ImDrawFlags_Closed, thickness);
+        }
+        draw_list->AddLine(
+            ImVec2(center.x, center.y + 4.0f),
+            ImVec2(center.x, center.y + 11.0f), color, thickness);
+        break;
+    }
+    case TitleIcon::Minimal:
+        draw_list->AddLine(
+            ImVec2(center.x - 9.0f, center.y - 4.0f),
+            ImVec2(center.x - 4.0f, center.y - 4.0f), color, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x - 4.0f, center.y - 9.0f),
+            ImVec2(center.x - 4.0f, center.y - 4.0f), color, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x + 9.0f, center.y - 4.0f),
+            ImVec2(center.x + 4.0f, center.y - 4.0f), color, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x + 4.0f, center.y - 9.0f),
+            ImVec2(center.x + 4.0f, center.y - 4.0f), color, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x - 9.0f, center.y + 4.0f),
+            ImVec2(center.x - 4.0f, center.y + 4.0f), color, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x - 4.0f, center.y + 9.0f),
+            ImVec2(center.x - 4.0f, center.y + 4.0f), color, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x + 9.0f, center.y + 4.0f),
+            ImVec2(center.x + 4.0f, center.y + 4.0f), color, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x + 4.0f, center.y + 9.0f),
+            ImVec2(center.x + 4.0f, center.y + 4.0f), color, thickness);
+        break;
+    case TitleIcon::Minimize:
+        draw_list->AddLine(
+            ImVec2(center.x - 8.0f, center.y + 5.0f),
+            ImVec2(center.x + 8.0f, center.y + 5.0f), color, thickness);
+        break;
+    case TitleIcon::Maximize:
+        draw_list->AddRect(
+            ImVec2(center.x - 7.0f, center.y - 7.0f),
+            ImVec2(center.x + 7.0f, center.y + 7.0f), color, 1.0f, 0, thickness);
+        break;
+    case TitleIcon::Close:
+        draw_list->AddLine(
+            ImVec2(center.x - 7.0f, center.y - 7.0f),
+            ImVec2(center.x + 7.0f, center.y + 7.0f), color, thickness);
+        draw_list->AddLine(
+            ImVec2(center.x + 7.0f, center.y - 7.0f),
+            ImVec2(center.x - 7.0f, center.y + 7.0f), color, thickness);
+        break;
+    }
+
+    if (hovered && tooltip != nullptr) {
+        ImGui::BeginTooltip();
+        ImGui::TextUnformatted(tooltip);
+        ImGui::EndTooltip();
+    }
+    return clicked;
+}
+
+const char* StatusName(TaskStatus status) {
+    switch (status) {
+    case TaskStatus::Doing: return "进行中";
+    case TaskStatus::Done: return "已完成";
+    default: return "待办";
+    }
+}
+
+void ShowStatusTooltip(TaskStatus status, bool derived, float completionRatio) {
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        return;
+    }
+    ImGui::BeginTooltip();
+    ImGui::Text("当前状态：%s", StatusName(status));
+    ImGui::Separator();
+    ImGui::TextUnformatted(derived
+        ? "该状态由直接子任务自动计算"
+        : "点击切换：待办 ↔ 已完成");
+    if (derived) {
+        ImGui::Text("完成进度：%.0f%%", completionRatio * 100.0f);
+    }
+    ImGui::EndTooltip();
+}
+
+bool DrawExpandButton(bool expanded) {
+    const float size = NodeRowHeight();
+    ImGui::InvisibleButton(
+        "##Expand", ImVec2(size, size));
+    const bool clicked = ImGui::IsItemClicked();
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 minimum = ImGui::GetItemRectMin();
+    const ImVec2 center(
+        minimum.x + size * 0.5f,
+        minimum.y + size * 0.5f);
+    if (hovered) {
+        draw_list->AddCircleFilled(
+            center, 12.0f, ImGui::GetColorU32(ImGuiCol_HeaderHovered));
+    }
+    const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
+    if (expanded) {
+        const ImVec2 points[] = {
+            ImVec2(center.x - 5.0f, center.y - 2.8f),
+            ImVec2(center.x + 5.0f, center.y - 2.8f),
+            ImVec2(center.x, center.y + 4.2f),
+        };
+        draw_list->AddTriangleFilled(points[0], points[1], points[2], color);
+    } else {
+        const ImVec2 points[] = {
+            ImVec2(center.x - 2.8f, center.y - 5.0f),
+            ImVec2(center.x - 2.8f, center.y + 5.0f),
+            ImVec2(center.x + 4.2f, center.y),
+        };
+        draw_list->AddTriangleFilled(points[0], points[1], points[2], color);
+    }
+    return clicked;
+}
+
+bool DrawStatusButton(TaskStatus status, bool derived, float completionRatio) {
+    const float size = NodeRowHeight();
+    ImGui::InvisibleButton(
+        "##Status", ImVec2(size, size));
+    const bool clicked = ImGui::IsItemClicked();
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 minimum = ImGui::GetItemRectMin();
+    const ImVec2 center(
+        minimum.x + size * 0.5f,
+        minimum.y + size * 0.5f);
+    const ImU32 status_color = ImGui::GetColorU32(
+        status == TaskStatus::Done
+            ? kCompletedStatusColor
+            : (derived ? kDerivedStatusColor : kEditableStatusColor));
+    if (hovered) {
+        draw_list->AddCircleFilled(
+            center, 12.0f, ImGui::GetColorU32(ImGuiCol_HeaderHovered));
+    }
+    if (derived) {
+        constexpr float outer_radius = 10.2f;
+        const float progress = std::clamp(completionRatio, 0.0f, 1.0f);
+        if (progress >= 0.999f) {
+            draw_list->AddCircleFilled(center, outer_radius, status_color);
+        } else {
+            constexpr float outline_thickness = 1.8f;
+            const float inner_radius =
+                (outer_radius - outline_thickness) * (1.0f - progress);
+            const float ring_radius = (outer_radius + inner_radius) * 0.5f;
+            const float ring_thickness = outer_radius - inner_radius;
+            draw_list->AddCircle(
+                center, ring_radius, status_color, 0, ring_thickness);
+        }
+    } else if (status == TaskStatus::Done) {
+        draw_list->AddCircleFilled(center, 9.0f, status_color);
+    } else {
+        draw_list->AddCircle(center, 9.0f, status_color, 0, 2.1f);
+    }
+    return clicked && !derived;
+}
+
+void DrawMetric(const char* label, int value) {
+    ImGui::BeginGroup();
+    ImGui::TextDisabled("%s", label);
+    ImGui::Text("%d", value);
+    ImGui::EndGroup();
+}
+
+} // namespace
+
+void UiRoot::initializeTheme(ThemeStyle themeStyle) {
+    if (themeStyle == ThemeStyle::Light) {
+        ImGui::StyleColorsLight();
+    } else {
+        ImGui::StyleColorsDark();
+    }
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowRounding = 10.0f;
+    style.ChildRounding = 10.0f;
+    style.FrameRounding = 7.0f;
+    style.PopupRounding = 8.0f;
+    style.TabRounding = 6.0f;
+    style.WindowBorderSize = 0.0f;
+    style.ChildBorderSize = 1.0f;
+    style.FramePadding = ImVec2(10.0f, 7.0f);
+    style.ItemSpacing = ImVec2(9.0f, 8.0f);
+    if (themeStyle == ThemeStyle::Light) {
+        style.Colors[ImGuiCol_WindowBg] = ImVec4(0.96f, 0.97f, 0.99f, 0.94f);
+        style.Colors[ImGuiCol_ChildBg] = ImVec4(0.99f, 0.99f, 1.0f, 0.92f);
+        style.Colors[ImGuiCol_Border] = ImVec4(0.34f, 0.38f, 0.48f, 0.24f);
+        style.Colors[ImGuiCol_Button] = ImVec4(0.86f, 0.88f, 0.93f, 0.96f);
+        style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.76f, 0.81f, 0.96f, 1.0f);
+        style.Colors[ImGuiCol_Header] = ImVec4(0.75f, 0.80f, 0.96f, 0.65f);
+        style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.68f, 0.75f, 0.97f, 0.82f);
+    } else {
+        style.Colors[ImGuiCol_WindowBg] = ImVec4(0.055f, 0.065f, 0.085f, 0.92f);
+        style.Colors[ImGuiCol_ChildBg] = ImVec4(0.075f, 0.085f, 0.11f, 0.88f);
+        style.Colors[ImGuiCol_Border] = ImVec4(0.32f, 0.36f, 0.45f, 0.28f);
+        style.Colors[ImGuiCol_Button] = ImVec4(0.16f, 0.18f, 0.24f, 0.95f);
+        style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.25f, 0.30f, 0.46f, 1.0f);
+        style.Colors[ImGuiCol_Header] = ImVec4(0.18f, 0.22f, 0.36f, 0.78f);
+        style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.24f, 0.30f, 0.50f, 0.90f);
+    }
+    style.Colors[ImGuiCol_ButtonActive] = kAccent;
+    style.Colors[ImGuiCol_CheckMark] = kAccent;
+    style.Colors[ImGuiCol_SliderGrab] = kAccent;
+}
+
+UiActions UiRoot::render(AppState& state, NodeService& nodeService) {
+    UiActions actions;
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(viewport->Pos);
+    ImGui::SetNextWindowSize(viewport->Size);
+    ImGui::SetNextWindowViewport(viewport->ID);
+    ImGui::SetNextWindowBgAlpha(0.0f);
+
+    constexpr ImGuiWindowFlags root_flags =
+        ImGuiWindowFlags_NoTitleBar |
+        ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoBringToFrontOnFocus |
+        ImGuiWindowFlags_NoNavFocus |
+        ImGuiWindowFlags_NoBackground;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::Begin("##FocusToDoRoot", nullptr, root_flags);
+    ImGui::PopStyleVar(2);
+
+    const bool minimal_desktop =
+        state.windowMode == WindowMode::Desktop && state.desktopMinimal;
+    if (!minimal_desktop) {
+        renderTitleBar(state, actions);
+    }
+    ImGui::SetCursorPos(ImVec2(
+        0.0f, minimal_desktop ? 0.0f : kTitleBarHeight));
+    if (state.windowMode == WindowMode::Home) {
+        renderHome(state, nodeService, actions);
+    } else {
+        renderDesktop(state, nodeService, actions);
+    }
+    if (!pending_delete_node_id_.empty()) {
+        actions.dataChanged |= nodeService.removeNode(pending_delete_node_id_);
+        if (!state.selectedNodeId.empty() &&
+            nodeService.find(state.selectedNodeId) == nullptr) {
+            state.selectedNodeId.clear();
+        }
+        pending_delete_node_id_.clear();
+    }
+    renderNodeDialogs(state, nodeService, actions);
+    renderSettings(state, actions);
+    if (minimal_desktop &&
+        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+        !ImGui::IsAnyItemHovered()) {
+        state.desktopMinimal = false;
+        actions.minimalModeChanged = true;
+        if (state.minimalAutoAlwaysOnTop) {
+            state.desktopAlwaysOnTop = state.alwaysOnTopBeforeMinimal;
+            actions.topMostChanged = true;
+        }
+    }
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        !ImGui::IsAnyItemHovered()) {
+        state.selectedNodeId.clear();
+    }
+    ImGui::End();
+    return actions;
+}
+
+void UiRoot::renderTitleBar(AppState& state, UiActions& actions) {
+    const ImVec2 position = ImGui::GetWindowPos();
+    const float width = ImGui::GetWindowWidth();
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const bool light = state.themeStyle == ThemeStyle::Light;
+    draw_list->AddRectFilled(
+        position, ImVec2(position.x + width, position.y + kTitleBarHeight),
+        light ? IM_COL32(244, 246, 251, 242) : IM_COL32(20, 24, 33, 232));
+    draw_list->AddLine(
+        ImVec2(position.x, position.y + kTitleBarHeight),
+        ImVec2(position.x + width, position.y + kTitleBarHeight),
+        light ? IM_COL32(90, 100, 125, 48) : IM_COL32(100, 110, 130, 60));
+
+    const float title_y = (kTitleBarHeight - ImGui::GetFontSize()) * 0.5f;
+    ImGui::SetCursorPos(ImVec2(15.0f, title_y));
+    ImGui::TextColored(kAccent, "●");
+    ImGui::SameLine();
+    ImGui::TextUnformatted("FocusToDo");
+
+    if (state.windowMode == WindowMode::Home) {
+        ImGui::SetCursorPos(ImVec2(width - 174.0f, 7.0f));
+        if (DrawTitleIconButton(
+                "##Desktop", TitleIcon::Desktop, "贴到桌面")) {
+            actions.switchMode = true;
+            actions.targetMode = WindowMode::Desktop;
+            state.desktopAlwaysOnTop = state.desktopDefaultAlwaysOnTop;
+            actions.topMostChanged = true;
+        }
+        ImGui::SameLine(0.0f, 2.0f);
+        if (DrawTitleIconButton(
+                "##Minimize", TitleIcon::Minimize, "最小化")) {
+            actions.windowAction = WindowAction::Minimize;
+        }
+        ImGui::SameLine(0.0f, 2.0f);
+        if (DrawTitleIconButton(
+                "##Maximize", TitleIcon::Maximize, "最大化 / 还原")) {
+            actions.windowAction = WindowAction::MaximizeOrRestore;
+        }
+        ImGui::SameLine(0.0f, 2.0f);
+    } else {
+        ImGui::SetCursorPos(ImVec2(width - 174.0f, 7.0f));
+        if (DrawTitleIconButton(
+                "##Home", TitleIcon::Home, "返回 Home")) {
+            actions.switchMode = true;
+            actions.targetMode = WindowMode::Home;
+            state.desktopAlwaysOnTop = false;
+            actions.topMostChanged = true;
+        }
+        ImGui::SameLine(0.0f, 2.0f);
+        if (DrawTitleIconButton(
+                "##Pin", TitleIcon::Pin,
+                state.desktopAlwaysOnTop ? "取消置顶" : "置顶",
+                state.desktopAlwaysOnTop)) {
+            state.desktopAlwaysOnTop = !state.desktopAlwaysOnTop;
+            actions.topMostChanged = true;
+        }
+        ImGui::SameLine(0.0f, 2.0f);
+        if (DrawTitleIconButton(
+                "##Minimal", TitleIcon::Minimal, "极简模式")) {
+            state.alwaysOnTopBeforeMinimal = state.desktopAlwaysOnTop;
+            if (state.minimalAutoAlwaysOnTop) {
+                state.desktopAlwaysOnTop = true;
+                actions.topMostChanged = true;
+            }
+            state.desktopMinimal = true;
+            actions.minimalModeChanged = true;
+        }
+        ImGui::SameLine(0.0f, 2.0f);
+    }
+    if (DrawTitleIconButton(
+            "##Close", TitleIcon::Close, "关闭", false, true)) {
+        actions.windowAction = WindowAction::Close;
+    }
+}
+
+void UiRoot::renderHome(
+    AppState& state, NodeService& nodeService, UiActions& actions) {
+    const float content_height = ImGui::GetWindowHeight() - kTitleBarHeight;
+    const float sidebar_width = 210.0f;
+    const float opacity = static_cast<float>(state.panelOpacityPercent) / 100.0f;
+    const bool light = state.themeStyle == ThemeStyle::Light;
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, light
+        ? ImVec4(0.93f, 0.95f, 0.98f, opacity)
+        : ImVec4(0.065f, 0.075f, 0.10f, opacity));
+    ImGui::BeginChild("HomeSidebar", ImVec2(sidebar_width, content_height), true);
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+    ImGui::TextDisabled("工作区");
+    ImGui::Selectable("项目推进", true);
+    ImGui::Selectable("时间线归档", false);
+    ImGui::Separator();
+    ImGui::TextDisabled("快速筛选");
+    ImGui::Selectable("收集箱", false);
+    ImGui::Selectable("今天", false);
+    ImGui::SetCursorPosY(ImGui::GetWindowHeight() - 96.0f);
+    ImGui::Separator();
+    if (ImGui::Button("设置", ImVec2(-1.0f, 0.0f))) {
+        settings_popup_requested_ = true;
+    }
+    ImGui::TextDisabled("version 0716");
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ImGui::SameLine(0.0f, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, light
+        ? ImVec4(0.98f, 0.985f, 1.0f, opacity * 0.92f)
+        : ImVec4(0.045f, 0.052f, 0.07f, opacity * 0.82f));
+    ImGui::BeginChild("HomeContent", ImVec2(0.0f, content_height), false);
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+
+    ImGui::SetNextItemWidth(260.0f);
+    if (ImGui::InputTextWithHint(
+            "##Search", "搜索项目或任务…",
+            search_buffer_.data(), search_buffer_.size())) {
+        state.searchText = search_buffer_.data();
+    }
+
+    ImGui::Spacing();
+    ImGui::SetNextItemWidth(300.0f);
+    ImGui::InputTextWithHint(
+        "##NewProject", "输入新项目名称",
+        new_project_buffer_.data(), new_project_buffer_.size());
+    ImGui::SameLine();
+    if (ImGui::Button("新项目", ImVec2(106.0f, 0.0f)) &&
+        new_project_buffer_[0] != '\0') {
+        nodeService.addNode(new_project_buffer_.data(), NodeType::Project);
+        new_project_buffer_[0] = '\0';
+        actions.dataChanged = true;
+    }
+
+    ImGui::Spacing();
+    if (ImGui::BeginTable("Metrics", 3, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextColumn(); DrawMetric("项目", nodeService.projectCount());
+        ImGui::TableNextColumn(); DrawMetric("未完成任务", nodeService.openTaskCount());
+        ImGui::TableNextColumn(); DrawMetric("累计完成", nodeService.doneTaskCount());
+        ImGui::EndTable();
+    }
+
+    ImGui::Spacing();
+    const float available_width = ImGui::GetContentRegionAvail().x;
+    const float tree_width = available_width * 0.64f;
+    ImGui::BeginChild("ProjectTreeCard", ImVec2(tree_width, 0.0f), true);
+    ImGui::TextUnformatted("项目与任务");
+    ImGui::Separator();
+    renderNodeTree(state, nodeService, actions, "");
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+    ImGui::BeginChild("AttentionCard", ImVec2(0.0f, 0.0f), true);
+    ImGui::TextUnformatted("进行中的项目与复杂任务");
+    ImGui::Separator();
+    for (const Node& node : nodeService.nodes()) {
+        if (nodeService.isDerivedStatus(node) && node.status == TaskStatus::Doing) {
+            ImGui::BulletText("%s", node.title.c_str());
+        }
+    }
+    ImGui::EndChild();
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+}
+
+void UiRoot::renderDesktop(
+    AppState& state, NodeService& nodeService, UiActions& actions) {
+    const float opacity = static_cast<float>(state.panelOpacityPercent) / 100.0f;
+    const float top_height = state.desktopMinimal ? 0.0f : kTitleBarHeight;
+    const float height =
+        ImGui::GetWindowHeight() - top_height - kResizeGutterHeight;
+    const bool light = state.themeStyle == ThemeStyle::Light;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, light
+        ? ImVec4(0.97f, 0.98f, 1.0f, opacity)
+        : ImVec4(0.055f, 0.065f, 0.085f, opacity));
+    ImGui::BeginChild("DesktopWidget", ImVec2(0.0f, height), true);
+
+    if (state.desktopMinimal) {
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 10.0f);
+        ImGui::BeginChild("DesktopTreeMinimal", ImVec2(-10.0f, 0.0f), false);
+        renderNodeTree(state, nodeService, actions, "");
+        ImGui::EndChild();
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+        return;
+    }
+
+    ImGui::BeginChild("DesktopTree", ImVec2(0.0f, -104.0f), false);
+    renderNodeTree(state, nodeService, actions, "");
+    ImGui::EndChild();
+    ImGui::Separator();
+    ImGui::TextDisabled("未完成 %d", nodeService.openTaskCount());
+    ImGui::SetNextItemWidth(-72.0f);
+    ImGui::InputTextWithHint(
+        "##DesktopQuick", state.selectedNodeId.empty()
+            ? "添加任务 OvO"
+            : "添加到项目 :-）",
+        quick_add_buffer_.data(), quick_add_buffer_.size());
+    ImGui::SameLine();
+    if (ImGui::Button("添加") && quick_add_buffer_[0] != '\0') {
+        if (state.selectedNodeId.empty()) {
+            nodeService.addInboxTask(quick_add_buffer_.data());
+        } else {
+            nodeService.addNode(
+                quick_add_buffer_.data(), NodeType::Task, state.selectedNodeId);
+        }
+        quick_add_buffer_[0] = '\0';
+        actions.dataChanged = true;
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+}
+
+void UiRoot::renderNodeDialogs(
+    AppState& state, NodeService& nodeService, UiActions& actions) {
+    if (add_child_popup_requested_) {
+        ImGui::OpenPopup("添加子任务");
+        add_child_popup_requested_ = false;
+        add_child_popup_open_ = true;
+    }
+    if (custom_tag_popup_requested_) {
+        ImGui::OpenPopup("添加自定义标签");
+        custom_tag_popup_requested_ = false;
+        custom_tag_popup_open_ = true;
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(430.0f, 190.0f), ImGuiCond_Appearing);
+    if (ImGui::BeginPopupModal(
+            "添加子任务", &add_child_popup_open_, ImGuiWindowFlags_NoResize)) {
+        const Node* parent = nodeService.find(add_child_parent_id_);
+        ImGui::Text("父节点：%s", parent != nullptr ? parent->title.c_str() : "不存在");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint(
+            "##ContextAddTask", "输入子任务名称",
+            context_add_buffer_.data(), context_add_buffer_.size());
+        if (ImGui::Button("添加", ImVec2(-1.0f, 0.0f))) {
+            if (parent != nullptr && context_add_buffer_[0] != '\0') {
+                nodeService.addNode(
+                    context_add_buffer_.data(), NodeType::Task, add_child_parent_id_);
+                context_add_buffer_[0] = '\0';
+                state.selectedNodeId = add_child_parent_id_;
+                actions.dataChanged = true;
+                add_child_popup_open_ = false;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(430.0f, 190.0f), ImGuiCond_Appearing);
+    if (ImGui::BeginPopupModal(
+            "添加自定义标签", &custom_tag_popup_open_, ImGuiWindowFlags_NoResize)) {
+        const Node* node = nodeService.find(custom_tag_node_id_);
+        ImGui::Text("节点：%s", node != nullptr ? node->title.c_str() : "不存在");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint(
+            "##CustomTag", "输入标签名称，例如：工作",
+            custom_tag_buffer_.data(), custom_tag_buffer_.size());
+        if (ImGui::Button("添加标签", ImVec2(-1.0f, 0.0f))) {
+            const std::string tag = NormalizeCustomTag(custom_tag_buffer_.data());
+            if (node != nullptr && !tag.empty() &&
+                std::find(node->tags.begin(), node->tags.end(), tag) == node->tags.end()) {
+                actions.dataChanged |= nodeService.toggleTag(node->id, tag);
+                custom_tag_buffer_[0] = '\0';
+                custom_tag_popup_open_ = false;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndPopup();
+    }
+}
+
+void UiRoot::renderSettings(AppState& state, UiActions& actions) {
+    if (settings_popup_requested_) {
+        ImGui::OpenPopup("设置");
+        settings_popup_requested_ = false;
+        settings_popup_open_ = true;
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(460.0f, 520.0f), ImGuiCond_Appearing);
+    if (!ImGui::BeginPopupModal(
+            "设置", &settings_popup_open_, ImGuiWindowFlags_NoResize)) {
+        return;
+    }
+
+    ImGui::TextUnformatted("界面设置");
+    ImGui::Separator();
+    ImGui::TextUnformatted("面板透明度");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::SliderInt(
+            "##PanelOpacity", &state.panelOpacityPercent, 35, 100, "%d%%")) {
+        actions.settingsChanged = true;
+    }
+
+    const char* theme_names[] = {"黑色", "白色"};
+    int theme_index = state.themeStyle == ThemeStyle::Dark ? 0 : 1;
+    ImGui::TextUnformatted("样式");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::Combo("##ThemeStyle", &theme_index, theme_names, 2)) {
+        state.themeStyle = theme_index == 0 ? ThemeStyle::Dark : ThemeStyle::Light;
+        initializeTheme(state.themeStyle);
+        actions.settingsChanged = true;
+    }
+
+    const char* anchor_names[] = {"左上", "右上", "左下", "右下", "居中"};
+    int anchor_index = static_cast<int>(state.windowAnchor);
+    ImGui::TextUnformatted("窗口切换锚点");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::Combo("##WindowAnchor", &anchor_index, anchor_names, 5)) {
+        state.windowAnchor = static_cast<WindowAnchor>(anchor_index);
+        actions.settingsChanged = true;
+    }
+
+    ImGui::TextUnformatted("字体大小");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::SliderFloat(
+            "##FontSize", &state.fontSize, 14.0f, 30.0f, "%.0f px")) {
+        actions.settingsChanged = true;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        actions.fontChanged = true;
+    }
+
+    if (ImGui::Checkbox("开启任务状态悬停说明", &state.showHoverHelp)) {
+        actions.settingsChanged = true;
+    }
+    if (ImGui::Checkbox(
+            "小窗口默认置顶", &state.desktopDefaultAlwaysOnTop)) {
+        actions.settingsChanged = true;
+    }
+    if (ImGui::Checkbox(
+            "极简模式自动置顶", &state.minimalAutoAlwaysOnTop)) {
+        actions.settingsChanged = true;
+    }
+
+    ImGui::EndPopup();
+}
+
+void UiRoot::renderNodeTree(
+    AppState& state, NodeService& nodeService, UiActions& actions,
+    const std::string& parentId) {
+    const std::vector<const Node*> children = nodeService.childrenOf(parentId);
+    for (const Node* node : children) {
+        if (!nodeMatchesFilter(*node, nodeService, state.searchText)) {
+            continue;
+        }
+
+        ImGui::PushID(node->id.c_str());
+        const float row_height = NodeRowHeight();
+        const std::vector<const Node*> descendants = nodeService.childrenOf(node->id);
+        const bool has_children = !descendants.empty();
+        const ImGuiID open_id = ImGui::GetID("##NodeOpen");
+        bool open = ImGui::GetStateStorage()->GetBool(open_id, true);
+        if (has_children) {
+            if (DrawExpandButton(open)) {
+                open = !open;
+                ImGui::GetStateStorage()->SetBool(open_id, open);
+            }
+        } else {
+            ImGui::Dummy(ImVec2(row_height, row_height));
+        }
+
+        ImGui::SameLine(0.0f, 2.0f);
+        if (nodeService.supportsStatus(*node)) {
+            const bool derived_status = nodeService.isDerivedStatus(*node);
+            const float completion_ratio = nodeService.completionRatio(*node);
+            if (DrawStatusButton(
+                    node->status, derived_status, completion_ratio)) {
+                actions.dataChanged |= nodeService.cycleTaskStatus(node->id);
+            }
+            if (state.showHoverHelp) {
+                ShowStatusTooltip(
+                    node->status, derived_status, completion_ratio);
+            }
+            ImGui::SameLine(0.0f, 3.0f);
+        }
+
+        std::string label;
+        if (nodeService.isProject(*node)) {
+            const ProjectStats stats = nodeService.projectStats(node->id);
+            label = node->title + "  " +
+                std::to_string(stats.done) + "/" + std::to_string(stats.total);
+        } else {
+            label = node->title;
+        }
+        if (ImGui::Selectable(
+                "##NodeSelect", state.selectedNodeId == node->id,
+                0, ImVec2(ImGui::GetContentRegionAvail().x, row_height))) {
+            state.selectedNodeId = node->id;
+        }
+        const ImVec2 item_min = ImGui::GetItemRectMin();
+        const ImVec2 item_max = ImGui::GetItemRectMax();
+        const float text_height = ImGui::CalcTextSize(label.c_str()).y;
+        const float text_y = item_min.y + (row_height - text_height) * 0.5f;
+        std::string tag_text;
+        for (const std::string& tag : node->tags) {
+            if (IsInternalTag(tag)) continue;
+            if (!tag_text.empty()) tag_text += "  ";
+            tag_text += tag;
+        }
+        const float tag_width = tag_text.empty()
+            ? 0.0f
+            : ImGui::CalcTextSize(tag_text.c_str()).x;
+        const float tag_x = tag_text.empty()
+            ? item_max.x
+            : std::max(item_min.x, item_max.x - tag_width - 7.0f);
+        ImDrawList* row_draw_list = ImGui::GetWindowDrawList();
+        row_draw_list->PushClipRect(
+            item_min, ImVec2(std::max(item_min.x, tag_x - 7.0f), item_max.y), true);
+        row_draw_list->AddText(
+            ImVec2(item_min.x, text_y), ImGui::GetColorU32(ImGuiCol_Text),
+            label.c_str());
+        row_draw_list->PopClipRect();
+        if (!tag_text.empty()) {
+            row_draw_list->AddText(
+                ImVec2(tag_x, text_y), ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                tag_text.c_str());
+        }
+        if (nodeService.supportsStatus(*node) &&
+            node->status == TaskStatus::Done) {
+            const float text_width = ImGui::CalcTextSize(label.c_str()).x;
+            const float line_y = (item_min.y + item_max.y) * 0.5f;
+            row_draw_list->AddLine(
+                ImVec2(item_min.x, line_y),
+                ImVec2(std::min(
+                    item_min.x + text_width,
+                    tag_text.empty() ? item_max.x : tag_x - 7.0f), line_y),
+                ImGui::GetColorU32(kCompletedStatusColor), 2.6f);
+        }
+
+        if (ImGui::BeginPopupContextItem("##NodeContext")) {
+            if (state.windowMode == WindowMode::Desktop &&
+                ImGui::MenuItem("添加子任务")) {
+                add_child_parent_id_ = node->id;
+                context_add_buffer_[0] = '\0';
+                add_child_popup_requested_ = true;
+            }
+            if (ImGui::BeginMenu("标签")) {
+                std::vector<std::string> available_tags;
+                for (const Node& candidate : nodeService.nodes()) {
+                    for (const std::string& tag : candidate.tags) {
+                        if (IsInternalTag(tag) || std::find(
+                                available_tags.begin(), available_tags.end(), tag) !=
+                                available_tags.end()) {
+                            continue;
+                        }
+                        available_tags.push_back(tag);
+                    }
+                }
+                std::sort(available_tags.begin(), available_tags.end());
+                for (const std::string& tag : available_tags) {
+                    const bool selected = std::find(
+                        node->tags.begin(), node->tags.end(), tag) != node->tags.end();
+                    if (ImGui::MenuItem(tag.c_str(), nullptr, selected)) {
+                        actions.dataChanged |= nodeService.toggleTag(node->id, tag);
+                    }
+                }
+                if (!available_tags.empty()) ImGui::Separator();
+                if (ImGui::MenuItem("添加自定义标签…")) {
+                    custom_tag_node_id_ = node->id;
+                    custom_tag_buffer_[0] = '\0';
+                    custom_tag_popup_requested_ = true;
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("删除节点")) {
+                pending_delete_node_id_ = node->id;
+            }
+            ImGui::EndPopup();
+        }
+
+        if (open && has_children) {
+            ImGui::Indent(kNodeButtonSize * 0.75f);
+            renderNodeTree(state, nodeService, actions, node->id);
+            ImGui::Unindent(kNodeButtonSize * 0.75f);
+        }
+        ImGui::PopID();
+    }
+}
+
+bool UiRoot::nodeMatchesFilter(
+    const Node& node, const NodeService& service, const std::string& filter) const {
+    if (filter.empty() || node.title.find(filter) != std::string::npos) {
+        return true;
+    }
+    for (const Node* child : service.childrenOf(node.id)) {
+        if (nodeMatchesFilter(*child, service, filter)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace focustodo

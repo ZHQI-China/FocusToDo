@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "test-project-001",
+      "parentId": "",
+      "title": "FocusToDo 功能测试项目",
+      "type": "project",
+      "status": "doing",
+      "tags": ["#project", "#工作"]
+    },
+    {
+      "id": "test-task-001",
+      "parentId": "test-project-001",
+      "title": "验证已完成任务样式",
+      "type": "task",
+      "status": "done",
+      "tags": ["#开发"]
+    },
+    {
+      "id": "test-task-002",
+      "parentId": "test-project-001",
+      "title": "验证待办任务切换",
+      "type": "task",
+      "status": "todo",
+      "tags": ["#测试", "#本周"]
+    },
+    {
+      "id": "test-complex-001",
+      "parentId": "test-project-001",
+      "title": "复杂任务：完成导入功能验证",
+      "type": "task",
+      "status": "doing",
+      "tags": ["#重点"]
+    },
+    {
+      "id": "test-subtask-001",
+      "parentId": "test-complex-001",
+      "title": "检查项目层级",
+      "type": "task",
+      "status": "done",
+      "tags": []
+    },
+    {
+      "id": "test-subtask-002",
+      "parentId": "test-complex-001",
+      "title": "检查完成进度圆环",
+      "type": "task",
+      "status": "todo",
+      "tags": []
+    },
+    {
+      "id": "test-note-001",
+      "parentId": "test-project-001",
+      "title": "这是一条不会参与进度计算的备注",
+      "type": "note",
+      "status": "none",
+      "tags": ["#说明"]
+    },
+    {
+      "id": "test-project-002",
+      "parentId": "",
+      "title": "全部完成的测试项目",
+      "type": "project",
+      "status": "done",
+      "tags": ["#project", "#归档"]
+    },
+    {
+      "id": "test-task-003",
+      "parentId": "test-project-002",
+      "title": "完成第一项测试",
+      "type": "task",
+      "status": "done",
+      "tags": []
+    },
+    {
+      "id": "test-task-004",
+      "parentId": "test-project-002",
+      "title": "完成第二项测试",
+      "type": "task",
+      "status": "done",
+      "tags": []
+    },
+    {
+      "id": "test-inbox-001",
+      "parentId": "",
+      "title": "收集箱中的待办任务",
+      "type": "task",
+      "status": "todo",
+      "tags": ["#inbox", "#临时"]
+    },
+    {
+      "id": "test-inbox-002",
+      "parentId": "",
+      "title": "收集箱中的已完成任务",
+      "type": "task",
+      "status": "done",
+      "tags": ["#inbox"]
+    }
+  ]
+}

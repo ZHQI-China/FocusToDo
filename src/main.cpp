@@ -1,7 +1,15 @@
-#include <cstdio>
+#include "app/application.h"
 
-int main(){
+#ifdef _WIN32
+#include <windows.h>
 
-    printf("test main\n");
-    return 0;
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    focustodo::Application application;
+    return application.run();
 }
+#else
+int main() {
+    focustodo::Application application;
+    return application.run();
+}
+#endif

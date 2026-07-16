@@ -1,0 +1,50 @@
+#pragma once
+
+#include "model/node.h"
+
+#include <string>
+#include <vector>
+
+namespace focustodo {
+
+class NodeService {
+public:
+    std::vector<Node>& nodes();
+    const std::vector<Node>& nodes() const;
+    void replace(std::vector<Node> nodes);
+    void createSeedData();
+
+    Node& addNode(std::string title, NodeType type, std::string parentId = {});
+    Node& addInboxTask(std::string title);
+    bool toggleTag(const std::string& id, const std::string& tag);
+    bool cycleTaskStatus(const std::string& id);
+    bool removeNode(const std::string& id);
+
+    Node* find(const std::string& id);
+    const Node* find(const std::string& id) const;
+    std::vector<const Node*> childrenOf(const std::string& parentId) const;
+    bool isProject(const Node& node) const;
+    bool supportsStatus(const Node& node) const;
+    bool isDerivedStatus(const Node& node) const;
+    float completionRatio(const Node& node) const;
+    ProjectStats projectStats(const std::string& projectId) const;
+
+    int projectCount() const;
+    int openTaskCount() const;
+    int doneTaskCount() const;
+
+private:
+    TaskStatus calculateDerivedStatus(
+        const Node& node, std::vector<std::string>& activeNodes) const;
+    void collectLeafProgress(
+        const Node& node, int& completed, int& total,
+        std::vector<std::string>& activeNodes) const;
+    void refreshDerivedStatuses();
+    bool isDescendantOf(const Node& node, const std::string& parentId) const;
+    std::string makeId();
+
+    std::vector<Node> nodes_;
+    unsigned long long nextId_ = 1;
+};
+
+} // namespace focustodo

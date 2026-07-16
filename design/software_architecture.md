@@ -51,7 +51,7 @@ FocusToDo 只有一个应用实例和一个主窗口，但窗口有两种显示�
 - 浏览任务树
 - 快速添加节点
 - 切换任务状态
-- 收集箱、项目、今天和待验收入口
+- 收集箱、项目和今天入口
 - 返回主界面、折叠和置顶控制
 
 窗口特征：
@@ -117,7 +117,7 @@ src/
 ├─ core/
 │  ├─ model/
 │  │  ├─ node.h/.cpp              # Node、Tag、TaskStatus
-│  │  └─ project_stats.h/.cpp     # 项目进度和待验收统计
+│  │  └─ project_stats.h/.cpp     # 项目进度统计
 │  ├─ service/
 │  │  ├─ node_service.h/.cpp      # 新增、删除、移动和状态流转
 │  │  └─ timeline_service.h/.cpp  # 时间线事件生成
@@ -206,7 +206,7 @@ struct Node {
 - `#project` 表示项目节点。
 - `#task` 表示参与进度统计的任务节点。
 - 普通 Node 用于笔记、资料、问题或树形结构，不计入项目完成率。
-- 状态流转和父节点待验收规则由 NodeService 处理，不能散落在 UI 中。
+- 普通任务仅支持待办、完成两种状态；项目和复杂任务的状态由直接子任务自动汇总，此规则由 NodeService 处理，不能散落在 UI 中。
 
 ### 5.4 UI Layer
 
