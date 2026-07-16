@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>TodoNode Prototype v5</title>
+<style>
+:root{
+  --bg:#f4f5f7;--panel:#fff;--text:#20242a;--muted:#78818c;--line:#e6e9ee;
+  --accent:#526cf4;--accent2:#eef1ff;--ok:#2f9d67;--warn:#c98622;--danger:#d65757;
+  --purple:#7658c9;--shadow:0 18px 55px rgba(20,28,45,.15)
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(135deg,#eef1f5,#fafafa 52%,#eceff4)}
+button,input,select{font:inherit}
+button{border:0;background:none;color:inherit;cursor:pointer}
+.app{min-height:100vh;display:grid;grid-template-columns:220px minmax(0,1fr)}
+.side{padding:24px 16px;background:rgba(255,255,255,.86);backdrop-filter:blur(18px);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:22px}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px;font-weight:850;font-size:20px;cursor:pointer}
+.brand-dot{width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 6px var(--accent2)}
+.nav{display:flex;flex-direction:column;gap:6px}
+.nav-btn{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:12px;text-align:left}
+.nav-btn:hover,.nav-btn.active{background:var(--accent2);color:var(--accent)}
+.side-foot{margin-top:auto;padding:0 8px;color:var(--muted);font-size:12px;line-height:1.7}
+.main{min-width:0;padding:22px 28px 42px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
+.topbar-left{display:flex;align-items:center;gap:12px}
+.topbar h1{font-size:24px;margin:0}
+.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.btn{padding:10px 14px;border-radius:11px;background:#fff;border:1px solid var(--line)}
+.btn:hover{background:#f7f8fa}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ghost-accent{background:var(--accent2);border-color:#dfe4ff;color:var(--accent)}
+.search{display:flex;align-items:center;gap:7px;padding:0 12px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.search input{border:0;outline:0;background:transparent;padding:9px 0;width:220px}
+.view{display:none}.view.active{display:block}
+.desktop-stage{min-height:calc(100vh - 105px);display:grid;place-items:center}
+.widget{width:min(540px,100%);overflow:hidden;border-radius:22px;background:rgba(255,255,255,.97);border:1px solid rgba(255,255,255,.85);box-shadow:var(--shadow)}
+.widget.folded .widget-body,.widget.folded .quick,.widget.folded .bottom-tabs,.widget.folded .context{display:none}
+.widget-head{height:54px;padding:0 16px;display:flex;align-items:center;gap:10px;background:#fbfbfc;border-bottom:1px solid var(--line)}
+.window-title{font-weight:780;flex:1}
+.win-actions{display:flex;gap:5px}
+.icon-btn{width:32px;height:32px;border-radius:9px;display:grid;place-items:center}
+.icon-btn:hover{background:#eef0f4}
+.context{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.crumb{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.selected-hint{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px}
+.chip{padding:5px 8px;border-radius:999px;background:var(--accent2);color:var(--accent)}
+.muted{color:var(--muted)}
+.widget-body{max-height:520px;overflow:auto;padding:8px 8px 14px}
+.tree-empty{padding:42px 20px;text-align:center;color:var(--muted)}
+.node-row{display:grid;grid-template-columns:24px 28px minmax(0,1fr) auto;align-items:center;min-height:42px;padding:4px 8px;margin:2px 0;border-radius:11px;user-select:none}
+.node-row:hover{background:#f5f6f8}
+.node-row.selected{background:var(--accent2);outline:1px solid #dfe4ff}
+.node-row.drag-over{background:#f2f4ff;outline:2px dashed var(--accent)}
+.twisty{color:#8a929c}.twisty.blank{opacity:0;pointer-events:none}
+.status{width:22px;height:22px;border:1.8px solid #b8bec7;border-radius:7px;display:grid;place-items:center;font-size:12px}
+.status.doing{border-color:var(--accent);background:var(--accent2);color:var(--accent)}
+.status.review{border-color:var(--warn);background:#fff8ea;color:var(--warn)}
+.status.done{border-color:var(--ok);background:var(--ok);color:#fff}
+.node-main{min-width:0}
+.node-line{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.node-title{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.node-title.done{text-decoration:line-through;color:#9aa1aa}
+.node-meta{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+.tag{font-size:10px;padding:2px 6px;border-radius:999px;background:#f0f1f4;color:#6f7782}
+.tag.project{background:#eeeaff;color:var(--purple)}
+.tag.task{background:#e9f4ff;color:#397bb7}
+.tag.due{background:#fff0ed;color:#c45c48}
+.progress{padding-left:8px;color:var(--muted);font-size:11px}
+.quick{padding:12px 14px;background:#fcfcfd;border-top:1px solid var(--line)}
+.quick-box{display:flex;align-items:center;gap:8px}
+.quick input{flex:1;padding:11px 12px;border:1px solid var(--line);border-radius:12px;outline:0;background:#fff}
+.quick input:focus{border-color:#b9c4ff;box-shadow:0 0 0 3px var(--accent2)}
+.quick-help{margin-top:7px;color:var(--muted);font-size:11px}
+.bottom-tabs{display:grid;grid-template-columns:repeat(4,1fr);background:#fafbfc;border-top:1px solid var(--line)}
+.bottom-tabs button{padding:11px 4px;color:var(--muted);font-size:12px}
+.bottom-tabs button:hover{color:var(--accent)}
+.dashboard{display:grid;gap:18px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.card{padding:18px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.94)}
+.card h3{margin:0 0 14px;font-size:15px}
+.stat-label{color:var(--muted);font-size:12px}
+.stat-value{margin-top:8px;font-size:28px;font-weight:850}
+.grid-2{display:grid;grid-template-columns:1.45fr 1fr;gap:16px}
+.home-tabs{display:flex;align-items:center;gap:8px}
+.home-tab{padding:9px 13px;border-radius:11px;border:1px solid var(--line);background:#fff;color:var(--muted)}
+.home-tab.active{background:var(--accent2);border-color:#dfe4ff;color:var(--accent);font-weight:700}
+.home-panel{display:none}.home-panel.active{display:grid;gap:18px}
+.project-list{display:flex;flex-direction:column;gap:12px}
+.project-item{padding:0;border:1px solid var(--line);border-radius:13px;background:#fff;overflow:hidden;transition:.15s}
+.project-item:hover{border-color:#cfd6ff;box-shadow:0 8px 22px rgba(82,108,244,.08)}
+.project-summary{padding:13px;cursor:pointer}
+.project-summary:hover{background:#fafbff}
+.project-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.project-toggle-icon{display:inline-block;min-width:16px;color:var(--accent);font-weight:800}
+.project-sub{margin-top:6px;color:var(--muted);font-size:12px}
+.inline-project-tree{padding:8px 10px 12px;border-top:1px solid var(--line);background:#fbfcff}
+.inline-project-tree .detail-node{background:#fff}
+.inline-project-tree .detail-node + .detail-node{margin-top:1px}
+.inline-empty{padding:18px;color:var(--muted);font-size:12px;text-align:center}
+.bar{height:8px;margin-top:10px;overflow:hidden;border-radius:999px;background:#edf0f4}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#627cf7,#8293f7)}
+.attention,.activity{display:flex;flex-direction:column;gap:9px}
+.attention-item{padding:11px;border:1px solid #f1deb5;border-radius:12px;background:#fff8ea;font-size:13px}
+.activity-item{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+.activity-item:last-child{border-bottom:0}
+.detail-shell{display:none;gap:16px}.detail-shell.active{display:grid}
+.detail-head{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.detail-title h2{margin:5px 0 0;font-size:22px}
+.detail-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.metric{padding:12px;border-radius:12px;background:#f7f8fa}
+.metric small{display:block;color:var(--muted);margin-bottom:5px}
+.metric b{font-size:18px}
+.project-tree{padding:8px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.detail-node{display:grid;grid-template-columns:24px 24px minmax(0,1fr) auto;align-items:center;min-height:40px;padding:4px 8px;border-radius:10px;cursor:pointer;user-select:none}
+.detail-node:hover{background:#f6f7f9}
+.detail-node.expandable:hover{background:var(--accent2)}
+.detail-arrow{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:#7f8791;font-size:12px}
+.detail-node:hover .detail-arrow{background:#e9ecf4;color:var(--accent)}
+.detail-arrow.blank{opacity:.18}
+.detail-node .dline{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.detail-node .dtitle{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.detail-node .dmeta{color:var(--muted);font-size:11px}
+.detail-node .dtags{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+.timeline-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.timeline-filter{display:flex;gap:8px;flex-wrap:wrap}
+.filter-btn{padding:8px 11px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--muted);font-size:12px}
+.filter-btn.active{background:var(--accent2);border-color:#dfe4ff;color:var(--accent)}
+.timeline{display:flex;flex-direction:column;gap:14px}
+.day-group{padding:16px;border:1px solid var(--line);border-radius:15px;background:#fff}
+.day-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.day-title{font-weight:800}
+.day-count{color:var(--muted);font-size:12px}
+.timeline-event{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 6px;border-top:1px solid var(--line);cursor:pointer}
+.timeline-event:first-of-type{border-top:0}
+.timeline-event:hover{background:#f8f9fb;border-radius:9px}
+.event-dot{width:9px;height:9px;margin-top:5px;border-radius:50%;background:#a8aeb7}
+.event-dot.created{background:var(--accent)}
+.event-dot.completed{background:var(--ok)}
+.event-dot.updated{background:var(--warn)}
+.event-main b{display:block;font-size:13px}
+.event-path{margin-top:3px;color:var(--muted);font-size:11px}
+.event-type{padding:3px 7px;border-radius:999px;background:#f0f1f4;color:var(--muted);font-size:10px}
+.context-menu{display:none;position:fixed;z-index:50;min-width:170px;padding:6px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 12px 35px rgba(0,0,0,.18)}
+.context-menu button{width:100%;padding:9px 10px;border-radius:8px;text-align:left;font-size:13px}
+.context-menu button:hover{background:#f2f4f7}.context-menu .danger{color:var(--danger)}
+.toast{position:fixed;right:24px;bottom:24px;padding:11px 14px;border-radius:12px;background:#20242a;color:#fff;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+@media(max-width:900px){
+  .app{grid-template-columns:1fr}.side{display:none}.main{padding:14px}
+  .stats,.timeline-summary{grid-template-columns:repeat(2,1fr)}
+  .grid-2{grid-template-columns:1fr}.search input{width:150px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand" id="brandHome"><span class="brand-dot"></span>TodoNode</div>
+    <div class="nav">
+      <button class="nav-btn active" data-view="desktop">▣ 桌面窗口</button>
+      <button class="nav-btn" data-view="home">⌂ Home 后台</button>
+    </div>
+    <div class="side-foot">单文件原型 v5<br>数据保存在浏览器 localStorage</div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="topbar-left">
+        <button class="btn ghost-accent" id="backDesktopBtn" style="display:none">← 返回桌面</button>
+        <h1 id="pageTitle">桌面窗口原型</h1>
+      </div>
+      <div class="actions">
+        <div class="search"><span>⌕</span><input id="searchInput" placeholder="搜索标题或 Tag…" /></div>
+        <button class="btn" id="resetBtn">重置示例</button>
+        <button class="btn primary" id="newProjectBtn">＋ 新项目</button>
+      </div>
+    </div>
+
+    <section class="view active" id="desktopView">
+      <div class="desktop-stage">
+        <div class="widget" id="widget">
+          <div class="widget-head">
+            <span>◉</span><div class="window-title">TodoNode</div>
+            <div class="win-actions">
+              <button class="icon-btn" id="homeBtn" title="打开后台">⌂</button>
+              <button class="icon-btn" id="pinBtn" title="置顶模拟">📌</button>
+              <button class="icon-btn" id="foldBtn" title="折叠">－</button>
+            </div>
+          </div>
+          <div class="context">
+            <div class="crumb" id="crumb">收集箱</div>
+            <div class="selected-hint">
+              <span>新节点将创建在</span><span class="chip" id="selectedChip">收集箱</span>
+              <button id="clearSelection" class="muted">取消选择</button>
+            </div>
+          </div>
+          <div class="widget-body" id="tree"></div>
+          <div class="quick">
+            <div class="quick-box">
+              <input id="quickInput" placeholder="输入节点，例如：写一个软件 #project" />
+              <button class="btn primary" id="addBtn">添加</button>
+            </div>
+            <div class="quick-help">选中节点后自动挂载；支持 #project、#task、#due:2026-08-01</div>
+          </div>
+          <div class="bottom-tabs">
+            <button id="inboxTab">收集箱</button><button id="projectsTab">项目</button>
+            <button id="todayTab">今天</button><button id="reviewTab">待验收</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="homeView">
+      <div class="dashboard">
+        <div class="home-tabs">
+          <button class="home-tab active" data-home-tab="projects">项目推进</button>
+          <button class="home-tab" data-home-tab="timeline">时间线归档</button>
+        </div>
+
+        <div class="home-panel active" id="projectsPanel">
+          <div id="projectOverview">
+            <div class="stats">
+              <div class="card"><div class="stat-label">项目节点</div><div class="stat-value" id="sProjects">0</div></div>
+              <div class="card"><div class="stat-label">未完成任务</div><div class="stat-value" id="sOpen">0</div></div>
+              <div class="card"><div class="stat-label">待验收</div><div class="stat-value" id="sReview">0</div></div>
+              <div class="card"><div class="stat-label">今日完成</div><div class="stat-value" id="sDoneToday">0</div></div>
+            </div>
+            <div class="grid-2" style="margin-top:18px">
+              <div class="card">
+                <h3>项目推进（点击项目原地展开任务树）</h3>
+                <div class="project-list" id="projectList"></div>
+              </div>
+              <div class="card">
+                <h3>需要关注</h3>
+                <div class="attention" id="attentionList"></div>
+              </div>
+            </div>
+            <div class="grid-2" style="margin-top:18px">
+              <div class="card"><h3>最近活动</h3><div class="activity" id="activityList"></div></div>
+              <div class="card">
+                <h3>统计逻辑</h3>
+                <div class="project-sub" style="line-height:1.8">
+                  项目进度统计全部后代中的 <b>#task</b> 节点。<br>
+                  普通 Node 只作为结构、问题、笔记或资料，不计入完成率。<br>
+                  点击项目可查看其完整树状任务。
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="detail-shell" id="projectDetail">
+            <div class="card">
+              <div class="detail-head">
+                <div class="detail-title">
+                  <button class="muted" id="backProjectsBtn">← 返回项目列表</button>
+                  <h2 id="detailProjectTitle">项目</h2>
+                </div>
+                <button class="btn primary" id="openProjectDesktopBtn">在桌面窗口打开</button>
+              </div>
+              <div class="detail-metrics">
+                <div class="metric"><small>任务进度</small><b id="detailProgress">0/0</b></div>
+                <div class="metric"><small>进行中</small><b id="detailDoing">0</b></div>
+                <div class="metric"><small>待验收</small><b id="detailReview">0</b></div>
+              </div>
+            </div>
+            <div class="card">
+              <h3>树状任务</h3>
+              <div class="project-tree" id="detailTree"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="home-panel" id="timelinePanel">
+          <div class="timeline-summary">
+            <div class="card"><div class="stat-label">累计创建 Node</div><div class="stat-value" id="tlCreated">0</div></div>
+            <div class="card"><div class="stat-label">累计完成任务</div><div class="stat-value" id="tlCompleted">0</div></div>
+            <div class="card"><div class="stat-label">有记录的日期</div><div class="stat-value" id="tlDays">0</div></div>
+          </div>
+          <div class="card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+              <h3 style="margin:0">时间线归档</h3>
+              <div class="timeline-filter">
+                <button class="filter-btn active" data-timeline-filter="all">全部</button>
+                <button class="filter-btn" data-timeline-filter="created">创建</button>
+                <button class="filter-btn" data-timeline-filter="completed">完成</button>
+                <button class="filter-btn" data-timeline-filter="updated">更新</button>
+              </div>
+            </div>
+            <div class="timeline" id="timelineList" style="margin-top:14px"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="context-menu" id="ctx">
+  <button data-act="child">＋ 新建子节点</button>
+  <button data-act="task">切换 #task</button>
+  <button data-act="project">切换 #project</button>
+  <button data-act="done">标记完成</button>
+  <button data-act="delete" class="danger">删除节点</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
+const uid=()=>Math.random().toString(36).slice(2,9);
+const now=()=>new Date().toISOString();
+const ago=(days=0,hours=0)=>new Date(Date.now()-days*86400000-hours*3600000).toISOString();
+const dayKey=d=>new Date(d).toISOString().slice(0,10);
+
+const seed=[
+ {id:'p1',parentId:null,title:'写一个 ToDoList 软件',tags:['project','创造'],status:null,createdAt:ago(6),updatedAt:ago(0,1),expanded:true},
+ {id:'t1',parentId:'p1',title:'和 ChatGPT 讨论功能',tags:['task'],status:'done',createdAt:ago(6),updatedAt:ago(5),completedAt:ago(5),expanded:true},
+ {id:'t2',parentId:'p1',title:'确定软件设计初稿',tags:['task'],status:'doing',createdAt:ago(5),updatedAt:ago(0,2),expanded:true},
+ {id:'t3',parentId:'p1',title:'初始化开发环境',tags:['task'],status:'doing',createdAt:ago(4),updatedAt:ago(1),expanded:true},
+ {id:'t31',parentId:'t3',title:'配置 VS Code',tags:['task'],status:'done',createdAt:ago(4),updatedAt:ago(3),completedAt:ago(3),expanded:true},
+ {id:'t32',parentId:'t3',title:'安装 CMake',tags:['task'],status:'done',createdAt:ago(4),updatedAt:ago(2),completedAt:ago(2),expanded:true},
+ {id:'t33',parentId:'t3',title:'初始化 Git 仓库',tags:['task'],status:'todo',createdAt:ago(2),updatedAt:ago(2),expanded:true},
+ {id:'t34',parentId:'t3',title:'引入 ImGui',tags:['task','due:2026-08-01'],status:'todo',createdAt:ago(1),updatedAt:ago(1),expanded:true},
+ {id:'n0',parentId:'p1',title:'界面布局参考与设计记录',tags:['设计'],status:null,createdAt:ago(3),updatedAt:ago(1,3),expanded:true},
+ {id:'p2',parentId:null,title:'复现论文实验',tags:['project','科研'],status:null,createdAt:ago(9),updatedAt:ago(2),expanded:true},
+ {id:'r1',parentId:'p2',title:'调研相关文献',tags:['task'],status:'done',createdAt:ago(9),updatedAt:ago(6),completedAt:ago(6),expanded:true},
+ {id:'r2',parentId:'p2',title:'复现代码',tags:['task'],status:'doing',createdAt:ago(7),updatedAt:ago(2),expanded:true},
+ {id:'r21',parentId:'r2',title:'安装运行环境',tags:['task'],status:'done',createdAt:ago(7),updatedAt:ago(4),completedAt:ago(4),expanded:true},
+ {id:'r22',parentId:'r2',title:'修改与微调',tags:['task'],status:'todo',createdAt:ago(3),updatedAt:ago(3),expanded:true},
+ {id:'n1',parentId:null,title:'买洗衣粉',tags:['task','生活','出门'],status:'todo',createdAt:ago(1),updatedAt:ago(1),expanded:true},
+ {id:'n2',parentId:null,title:'研究一下 ImGui Docking',tags:[],status:null,createdAt:ago(2),updatedAt:ago(0,4),expanded:true}
+];
+
+let state={
+ nodes:JSON.parse(localStorage.getItem('todonode.nodes.v2')||'null')||seed,
+ selectedId:null,filter:'',view:'desktop',ctxId:null,
+ homeTab:'projects',homeProjectId:null,timelineFilter:'all',
+ detailExpanded:{},
+ expandedProjects:{}
+};
+
+function save(){localStorage.setItem('todonode.nodes.v2',JSON.stringify(state.nodes))}
+function getNode(id){return state.nodes.find(n=>n.id===id)}
+function childrenOf(id){return state.nodes.filter(n=>n.parentId===id)}
+function descendants(id){const out=[];const walk=p=>childrenOf(p).forEach(c=>{out.push(c);walk(c.id)});walk(id);return out}
+function hasTag(n,name){return n.tags.some(t=>t===name||t.startsWith(name+':'))}
+function tagValue(n,name){const t=n.tags.find(x=>x.startsWith(name+':'));return t?t.split(':').slice(1).join(':'):null}
+function isTask(n){return hasTag(n,'task')}
+function isProject(n){return hasTag(n,'project')}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
+function taskStats(n){const tasks=descendants(n.id).filter(isTask);return{done:tasks.filter(x=>x.status==='done').length,total:tasks.length}}
+function pathFor(id){const arr=[];let cur=getNode(id);while(cur){arr.unshift(cur.title);cur=getNode(cur.parentId)}return arr}
+function parseInput(text){const tags=[];const title=text.replace(/#([^\s#]+)/g,(_,raw)=>{tags.push(raw.trim());return''}).replace(/\s+/g,' ').trim();return{title,tags}}
+
+function addNode(text,explicitParent){
+ const{title,tags}=parseInput(text);if(!title){toast('请输入节点标题');return}
+ const parentId=explicitParent!==undefined?explicitParent:state.selectedId;
+ const node={id:uid(),parentId:parentId||null,title,tags,status:tags.includes('task')?'todo':null,createdAt:now(),updatedAt:now(),expanded:true};
+ state.nodes.push(node);if(parentId&&getNode(parentId))getNode(parentId).expanded=true;save();render();toast(parentId?'已创建子节点':'已放入收集箱')
+}
+function removeNode(id){const ids=[id,...descendants(id).map(n=>n.id)];state.nodes=state.nodes.filter(n=>!ids.includes(n.id));if(ids.includes(state.selectedId))state.selectedId=null;save();render()}
+function toggleTag(id,tag){const n=getNode(id);if(!n)return;if(hasTag(n,tag)){n.tags=n.tags.filter(t=>t!==tag&&!t.startsWith(tag+':'));if(tag==='task')n.status=null}else{n.tags.push(tag);if(tag==='task'&&!n.status)n.status='todo'}n.updatedAt=now();save();render()}
+function setStatus(id,status){const n=getNode(id);if(!n||!isTask(n))return;n.status=status;n.updatedAt=now();if(status==='done')n.completedAt=now();else delete n.completedAt;bubbleReview(n.parentId);save();render()}
+function bubbleReview(parentId){while(parentId){const p=getNode(parentId);if(!p)break;const direct=childrenOf(parentId).filter(isTask);if(isTask(p)&&direct.length){const allDone=direct.every(x=>x.status==='done');if(allDone&&p.status!=='done')p.status='review';if(!allDone&&(p.status==='review'||p.status==='done'))p.status='doing'}parentId=p.parentId}}
+function statusIcon(n,detail=false){
+ if(!isTask(n))return`<span class="status" style="opacity:.12"></span>`;
+ const map={todo:'',doing:'•',review:'◇',done:'✓'};
+ return`<button class="status ${n.status||'todo'}" data-${detail?'detail-':''}status="${n.id}" title="切换状态">${map[n.status]??''}</button>`
+}
+function visibleTags(n){return n.tags.filter(t=>!['task','project'].includes(t))}
+function tagHtml(n){return[
+ isProject(n)?'<span class="tag project">project</span>':'',
+ isTask(n)?'<span class="tag task">task</span>':'',
+ ...visibleTags(n).map(t=>`<span class="tag ${t.startsWith('due:')?'due':''}">#${escapeHtml(t)}</span>`)
+].join('')}
+
+function rowHtml(n,depth){
+ const kids=childrenOf(n.id),stats=isProject(n)?taskStats(n):null,selected=state.selectedId===n.id?'selected':'';
+ return`<div class="node-row ${selected}" data-id="${n.id}" draggable="true" style="margin-left:${depth*18}px">
+ <button class="twisty ${kids.length?'':'blank'}" data-toggle="${n.id}">${n.expanded?'▾':'▸'}</button>
+ ${statusIcon(n)}
+ <div class="node-main"><div class="node-line"><div class="node-title ${n.status==='done'?'done':''}">${isProject(n)?'▣ ':''}${escapeHtml(n.title)}</div><div class="node-meta">${tagHtml(n)}</div></div></div>
+ <div class="progress">${stats&&stats.total?`${stats.done}/${stats.total}`:''}</div></div>`
+}
+function matches(n){const q=state.filter.toLowerCase().trim();return!q||n.title.toLowerCase().includes(q)||n.tags.some(t=>t.toLowerCase().includes(q))}
+function visibleByFilter(n){return matches(n)||descendants(n.id).some(matches)}
+function renderTreeNode(n,depth=0){if(!visibleByFilter(n))return'';let html=rowHtml(n,depth);if(n.expanded)childrenOf(n.id).forEach(c=>html+=renderTreeNode(c,depth+1));return html}
+function renderTree(){
+ const roots=childrenOf(null);$('#tree').innerHTML=roots.length?roots.map(n=>renderTreeNode(n)).join(''):'<div class="tree-empty">收集箱为空</div>';
+ const selected=getNode(state.selectedId);$('#selectedChip').textContent=selected?selected.title:'收集箱';$('#crumb').textContent=selected?pathFor(selected.id).join(' / '):'收集箱';bindTreeEvents()
+}
+function bindTreeEvents(){
+ $$('.node-row').forEach(row=>{
+  row.onclick=e=>{if(e.target.closest('[data-toggle]')||e.target.closest('[data-status]'))return;state.selectedId=row.dataset.id;renderTree()};
+  row.oncontextmenu=e=>{e.preventDefault();state.ctxId=row.dataset.id;const menu=$('#ctx');menu.style.display='block';menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px'};
+  row.ondragstart=e=>e.dataTransfer.setData('text/plain',row.dataset.id);
+  row.ondragover=e=>{e.preventDefault();row.classList.add('drag-over')};row.ondragleave=()=>row.classList.remove('drag-over');
+  row.ondrop=e=>{e.preventDefault();row.classList.remove('drag-over');const dragged=e.dataTransfer.getData('text/plain'),target=row.dataset.id;if(!dragged||dragged===target)return;if(descendants(dragged).some(x=>x.id===target)){toast('不能拖入自己的后代节点');return}getNode(dragged).parentId=target;getNode(dragged).updatedAt=now();save();render();toast('节点已移动')}
+ });
+ $$('[data-toggle]').forEach(b=>b.onclick=e=>{e.stopPropagation();const n=getNode(b.dataset.toggle);n.expanded=!n.expanded;save();renderTree()});
+ $$('[data-status]').forEach(b=>b.onclick=e=>{e.stopPropagation();const n=getNode(b.dataset.status);setStatus(n.id,{todo:'doing',doing:'done',review:'done',done:'todo'}[n.status]||'todo')})
+}
+
+function detailIsExpanded(id){
+ return state.detailExpanded[id]!==false
+}
+function renderDetailNode(n,depth=0){
+ const kids=childrenOf(n.id),expanded=detailIsExpanded(n.id);
+ const expandable=kids.length?'expandable':'';
+ const arrow=kids.length?(expanded?'▾':'▸'):'·';
+ let html=`<div class="detail-node ${expandable}" data-detail-node="${n.id}" style="margin-left:${depth*18}px">
+ <span class="detail-arrow ${kids.length?'':'blank'}">${arrow}</span>${statusIcon(n,true)}
+ <div class="dline"><div class="dtitle ${n.status==='done'?'node-title done':''}">${isProject(n)?'▣ ':''}${escapeHtml(n.title)}</div><div class="dtags">${tagHtml(n)}</div></div>
+ <span class="dmeta">${isProject(n)?`${taskStats(n).done}/${taskStats(n).total}`:(kids.length?`${kids.length} 项`:'')}</span></div>`;
+ if(expanded)kids.forEach(c=>html+=renderDetailNode(c,depth+1));
+ return html
+}
+function bindDetailTree(){
+ $$('[data-detail-node]').forEach(row=>row.onclick=e=>{
+  e.stopPropagation();
+  if(e.target.closest('[data-detail-status]'))return;
+  const id=row.dataset.detailNode;
+  if(!childrenOf(id).length)return;
+  state.detailExpanded[id]=!detailIsExpanded(id);
+  renderProjectsHome();
+ });
+ $$('[data-detail-status]').forEach(b=>b.onclick=e=>{
+  e.stopPropagation();
+  const n=getNode(b.dataset.detailStatus);
+  setStatus(n.id,{todo:'doing',doing:'done',review:'done',done:'todo'}[n.status]||'todo');
+ })
+}
+function openProjectDetail(id){
+ state.homeProjectId=id;const p=getNode(id);if(!p)return;
+ $('#projectOverview').style.display='none';$('#projectDetail').classList.add('active');
+ $('#detailProjectTitle').textContent=p.title;
+ const ds=descendants(p.id).filter(isTask),s=taskStats(p);
+ $('#detailProgress').textContent=`${s.done}/${s.total}`;$('#detailDoing').textContent=ds.filter(n=>n.status==='doing').length;$('#detailReview').textContent=ds.filter(n=>n.status==='review').length;
+ $('#detailTree').innerHTML=renderDetailNode(p);
+ bindDetailTree(id)
+}
+function closeProjectDetail(){state.homeProjectId=null;$('#projectDetail').classList.remove('active');$('#projectOverview').style.display='block'}
+
+function renderProjectsHome(){
+ const projects=state.nodes.filter(isProject),tasks=state.nodes.filter(isTask),today=dayKey(now());
+ $('#sProjects').textContent=projects.length;
+ $('#sOpen').textContent=tasks.filter(n=>n.status!=='done').length;
+ $('#sReview').textContent=tasks.filter(n=>n.status==='review').length;
+ $('#sDoneToday').textContent=tasks.filter(n=>n.completedAt&&dayKey(n.completedAt)===today).length;
+
+ $('#projectList').innerHTML=projects.length?projects.map(p=>{
+  const s=taskStats(p),pct=s.total?Math.round(s.done/s.total*100):0;
+  const open=descendants(p.id).find(n=>isTask(n)&&n.status!=='done');
+  const expanded=!!state.expandedProjects[p.id];
+  const childTree=childrenOf(p.id).length
+    ? childrenOf(p.id).map(c=>renderDetailNode(c,0)).join('')
+    : '<div class="inline-empty">该项目下还没有子节点</div>';
+  return `<div class="project-item">
+   <div class="project-summary" data-project-toggle="${p.id}">
+    <div class="project-top">
+      <b><span class="project-toggle-icon">${expanded?'▾':'▸'}</span>${escapeHtml(p.title)}</b>
+      <span>${s.done}/${s.total}</span>
+    </div>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="project-sub">下一步：${open?escapeHtml(open.title):'暂无未完成任务'} · ${pct}%</div>
+   </div>
+   ${expanded?`<div class="inline-project-tree" data-inline-project="${p.id}">${childTree}</div>`:''}
+  </div>`;
+ }).join(''):'<div class="muted">暂无项目</div>';
+
+ $$('[data-project-toggle]').forEach(x=>x.onclick=()=>{
+  const id=x.dataset.projectToggle;
+  state.expandedProjects[id]=!state.expandedProjects[id];
+  renderProjectsHome();
+ });
+ bindDetailTree();
+
+ const reviews=tasks.filter(n=>n.status==='review');
+ const due=tasks.filter(n=>tagValue(n,'due')&&n.status!=='done').slice(0,5);
+ const attention=[
+  ...reviews.map(n=>`◇ ${escapeHtml(n.title)}：等待验收`),
+  ...due.map(n=>`⏱ ${escapeHtml(n.title)}：截止 ${tagValue(n,'due')}`)
+ ];
+ $('#attentionList').innerHTML=attention.length
+  ?attention.map(x=>`<div class="attention-item">${x}</div>`).join('')
+  :'<div class="muted">暂时没有需要特别关注的节点</div>';
+
+ $('#activityList').innerHTML=[...state.nodes]
+  .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))
+  .slice(0,8)
+  .map(n=>`<div class="activity-item"><span>${escapeHtml(n.title)}</span><span class="muted">${new Date(n.updatedAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span></div>`)
+  .join('');
+}
+
+function timelineEvents(){
+ const events=[];
+ state.nodes.forEach(n=>{
+  if(n.createdAt)events.push({type:'created',time:n.createdAt,nodeId:n.id,title:n.title});
+  if(n.completedAt)events.push({type:'completed',time:n.completedAt,nodeId:n.id,title:n.title});
+  if(n.updatedAt&&n.updatedAt!==n.createdAt&&n.updatedAt!==n.completedAt)events.push({type:'updated',time:n.updatedAt,nodeId:n.id,title:n.title});
+ });
+ return events.sort((a,b)=>b.time.localeCompare(a.time))
+}
+function renderTimeline(){
+ const all=timelineEvents(),filtered=state.timelineFilter==='all'?all:all.filter(e=>e.type===state.timelineFilter);
+ $('#tlCreated').textContent=all.filter(e=>e.type==='created').length;$('#tlCompleted').textContent=all.filter(e=>e.type==='completed').length;
+ $('#tlDays').textContent=new Set(all.map(e=>dayKey(e.time))).size;
+ const groups={};filtered.forEach(e=>(groups[dayKey(e.time)]??=[]).push(e));
+ const labels={created:'创建',completed:'完成',updated:'更新'};
+ $('#timelineList').innerHTML=Object.keys(groups).length?Object.keys(groups).sort().reverse().map(day=>{
+  const events=groups[day],date=new Date(day+'T00:00:00'),title=date.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'short'});
+  return`<div class="day-group"><div class="day-head"><div class="day-title">${title}</div><div class="day-count">${events.length} 条记录</div></div>
+  ${events.map(e=>{const n=getNode(e.nodeId),path=n?pathFor(n.id).join(' / '):'';return`<div class="timeline-event" data-event-node="${e.nodeId}">
+   <span class="event-dot ${e.type}"></span><div class="event-main"><b>${escapeHtml(e.title)}</b><div class="event-path">${new Date(e.time).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · ${escapeHtml(path)}</div></div><span class="event-type">${labels[e.type]}</span>
+  </div>`}).join('')}</div>`
+ }).join(''):'<div class="muted">没有符合条件的时间记录</div>';
+ $$('[data-event-node]').forEach(x=>x.onclick=()=>{state.selectedId=x.dataset.eventNode;setView('desktop');renderTree();toast('已定位到该节点')})
+}
+function setHomeTab(tab){
+ state.homeTab=tab;$$('.home-tab').forEach(b=>b.classList.toggle('active',b.dataset.homeTab===tab));
+ $$('.home-panel').forEach(p=>p.classList.remove('active'));$('#'+tab+'Panel').classList.add('active');
+ if(tab==='timeline')renderTimeline();else renderProjectsHome()
+}
+function renderHome(){renderProjectsHome();renderTimeline()}
+function render(){renderTree();renderHome()}
+function setView(v){
+ state.view=v;$$('.view').forEach(x=>x.classList.remove('active'));$('#'+v+'View').classList.add('active');
+ $$('.nav-btn').forEach(x=>x.classList.toggle('active',x.dataset.view===v));
+ $('#pageTitle').textContent=v==='desktop'?'桌面窗口原型':'Home 后台统计';
+ $('#backDesktopBtn').style.display=v==='home'?'inline-flex':'none';
+ if(v==='home')setHomeTab(state.homeTab);else renderTree()
+}
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1600)}
+
+$('#addBtn').onclick=()=>{addNode($('#quickInput').value);$('#quickInput').value=''};
+$('#quickInput').onkeydown=e=>{if(e.key==='Enter')$('#addBtn').click()};
+$('#clearSelection').onclick=()=>{state.selectedId=null;renderTree()};
+$('#foldBtn').onclick=()=>$('#widget').classList.toggle('folded');
+$('#homeBtn').onclick=()=>setView('home');
+$('#backDesktopBtn').onclick=()=>setView('desktop');
+$('#brandHome').onclick=()=>setView('desktop');
+$('#pinBtn').onclick=()=>toast('网页版原型：已模拟切换“置顶”状态');
+$('#searchInput').oninput=e=>{state.filter=e.target.value;renderTree()};
+$('#newProjectBtn').onclick=()=>{const name=prompt('项目名称');if(name)addNode(name+' #project',null)};
+$('#resetBtn').onclick=()=>{if(confirm('恢复 v5 示例数据？')){state.nodes=JSON.parse(JSON.stringify(seed));state.selectedId=null;state.homeProjectId=null;state.detailExpanded={};state.expandedProjects={};save();closeProjectDetail();render()}};
+$$('.nav-btn').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+$$('.home-tab').forEach(b=>b.onclick=()=>setHomeTab(b.dataset.homeTab));
+$$('[data-timeline-filter]').forEach(b=>b.onclick=()=>{state.timelineFilter=b.dataset.timelineFilter;$$('[data-timeline-filter]').forEach(x=>x.classList.toggle('active',x===b));renderTimeline()});
+$('#backProjectsBtn').onclick=closeProjectDetail;
+$('#openProjectDesktopBtn').onclick=()=>{if(state.homeProjectId)state.selectedId=state.homeProjectId;setView('desktop');renderTree()};
+$('#ctx').onclick=e=>{const act=e.target.dataset.act,id=state.ctxId,n=getNode(id);if(!act||!n)return;if(act==='child'){state.selectedId=id;renderTree();$('#quickInput').focus()}if(act==='task')toggleTag(id,'task');if(act==='project')toggleTag(id,'project');if(act==='done'){if(!isTask(n))toggleTag(id,'task');setStatus(id,'done')}if(act==='delete'&&confirm('删除该节点及全部子节点？'))removeNode(id);$('#ctx').style.display='none'};
+document.addEventListener('click',e=>{if(!e.target.closest('#ctx'))$('#ctx').style.display='none'});
+$('#inboxTab').onclick=()=>{state.selectedId=null;state.filter='';$('#searchInput').value='';renderTree()};
+$('#projectsTab').onclick=()=>{state.filter='project';$('#searchInput').value='project';renderTree()};
+$('#todayTab').onclick=()=>{setView('home');setHomeTab('timeline')};
+$('#reviewTab').onclick=()=>{setView('home');setHomeTab('projects');toast('待验收数量显示在顶部统计卡片中')};
+
+render();setView('desktop');
+</script>
+</body>
+</html>

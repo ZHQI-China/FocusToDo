@@ -18,5 +18,10 @@ foreach(CPP_FILE IN LISTS TEST_SOURCES)
 
     if(WIN32)
         target_link_libraries(${CPP_FILE_NAME} PRIVATE d3d11 dxgi)
+
+        if(CPP_FILE_NAME STREQUAL "test01-imgui_window")
+            set_target_properties(${CPP_FILE_NAME} PROPERTIES WIN32_EXECUTABLE TRUE)
+            target_link_libraries(${CPP_FILE_NAME} PRIVATE dcomp dwmapi)
+        endif()
     endif()
 endforeach()
