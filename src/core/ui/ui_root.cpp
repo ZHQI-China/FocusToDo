@@ -697,6 +697,9 @@ void UiRoot::renderSettings(AppState& state, UiActions& actions) {
         actions.fontChanged = true;
     }
 
+    if (ImGui::Checkbox("显示 Tag", &state.showTags)) {
+        actions.settingsChanged = true;
+    }
     if (ImGui::Checkbox("开启任务状态悬停说明", &state.showHoverHelp)) {
         actions.settingsChanged = true;
     }
@@ -769,10 +772,12 @@ void UiRoot::renderNodeTree(
         const float text_height = ImGui::CalcTextSize(label.c_str()).y;
         const float text_y = item_min.y + (row_height - text_height) * 0.5f;
         std::string tag_text;
-        for (const std::string& tag : node->tags) {
-            if (IsInternalTag(tag)) continue;
-            if (!tag_text.empty()) tag_text += "  ";
-            tag_text += tag;
+        if (state.showTags) {
+            for (const std::string& tag : node->tags) {
+                if (IsInternalTag(tag)) continue;
+                if (!tag_text.empty()) tag_text += "  ";
+                tag_text += tag;
+            }
         }
         const float tag_width = tag_text.empty()
             ? 0.0f
