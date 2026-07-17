@@ -92,8 +92,12 @@ std::filesystem::path ApplicationDataDirectory() {
 } // namespace
 
 JsonRepository::JsonRepository()
-    : data_path_(ApplicationDataDirectory() / "data.json"),
-      settings_path_(ApplicationDataDirectory() / "settings.json") {}
+    : JsonRepository(ApplicationDataDirectory()) {}
+
+JsonRepository::JsonRepository(
+    std::filesystem::path applicationDataDirectory)
+    : data_path_(applicationDataDirectory / "data.json"),
+      settings_path_(applicationDataDirectory / "settings.json") {}
 
 bool JsonRepository::load(std::vector<Node>& nodes) const {
     try {
@@ -174,6 +178,7 @@ bool JsonRepository::loadSettings(AppState& state) const {
         state.fontSize = std::clamp(
             root.value("fontSize", state.fontSize), 14.0f, 30.0f);
         state.showHoverHelp = root.value("showHoverHelp", state.showHoverHelp);
+        state.showTags = root.value("showTags", state.showTags);
         state.desktopDefaultAlwaysOnTop = root.value(
             "desktopDefaultAlwaysOnTop", state.desktopDefaultAlwaysOnTop);
         state.minimalAutoAlwaysOnTop = root.value(
@@ -194,6 +199,7 @@ bool JsonRepository::saveSettings(const AppState& state) const {
             {"windowAnchor", ToString(state.windowAnchor)},
             {"fontSize", state.fontSize},
             {"showHoverHelp", state.showHoverHelp},
+            {"showTags", state.showTags},
             {"desktopDefaultAlwaysOnTop", state.desktopDefaultAlwaysOnTop},
             {"minimalAutoAlwaysOnTop", state.minimalAutoAlwaysOnTop},
         };

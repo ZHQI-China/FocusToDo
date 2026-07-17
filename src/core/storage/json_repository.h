@@ -11,6 +11,7 @@ namespace focustodo {
 class JsonRepository {
 public:
     JsonRepository();
+    explicit JsonRepository(std::filesystem::path applicationDataDirectory);
 
     bool load(std::vector<Node>& nodes) const;
     bool save(const std::vector<Node>& nodes) const;

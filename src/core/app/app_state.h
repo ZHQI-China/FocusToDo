@@ -43,6 +43,7 @@ struct AppState {
     WindowAnchor windowAnchor = WindowAnchor::TopRight;
     float fontSize = 24.0f;
     bool showHoverHelp = false;
+    bool showTags = true;
 };
 
 struct UiActions {
