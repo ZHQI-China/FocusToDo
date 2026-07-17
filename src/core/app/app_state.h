@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <map>
 #include <string>
 
 namespace focustodo {
@@ -44,6 +46,8 @@ struct AppState {
     float fontSize = 24.0f;
     bool showHoverHelp = false;
     bool showTags = true;
+    bool showVersionInfo = true;
+    std::map<std::string, std::array<float, 3>> tagColors;
 };
 
 struct UiActions {
@@ -55,6 +59,10 @@ struct UiActions {
     bool dataChanged = false;
     bool settingsChanged = false;
     bool fontChanged = false;
+    std::string moveNodeId;
+    std::string moveParentId;
+    std::string moveRelativeSiblingId;
+    bool moveAfterSibling = false;
 };
 
 } // namespace focustodo

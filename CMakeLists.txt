@@ -8,7 +8,10 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_SOURCE_DIR}/out/bin)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_SOURCE_DIR}/out/bin)
 
 # 核心业务代码 (双端共用)
-file(GLOB_RECURSE CORE_SOURCES ${CMAKE_SOURCE_DIR}/src/core/*.cpp)
+file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/src/core/*.cpp)
+file(GLOB_RECURSE CORE_HEADERS CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/src/core/*.h)
 
 
 # ==========================================
@@ -75,6 +78,14 @@ add_executable(FocusToDo
     ${CORE_HEADERS}
     ${IMGUI_SOURCES}
 
+)
+
+# 部分中文 MSVC 环境下 Ninja 无法正确解析 /showIncludes 输出。
+# 显式声明核心头文件依赖，避免只重编译实现文件后产生类布局不一致。
+set_source_files_properties(
+    src/main.cpp
+    ${CORE_SOURCES}
+    PROPERTIES OBJECT_DEPENDS "${CORE_HEADERS}"
 )
 
 

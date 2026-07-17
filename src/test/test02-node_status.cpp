@@ -16,6 +16,10 @@ int main() {
     const std::string second_id =
         service.addNode("任务二", NodeType::Task, project_id).id;
 
+    assert(service.renameNode(project_id, "FocusToDo 雏形项目"));
+    assert(service.find(project_id)->title == "FocusToDo 雏形项目");
+    assert(!service.renameNode(project_id, ""));
+
     assert(service.find(project_id)->status == TaskStatus::Todo);
     assert(service.completionRatio(*service.find(project_id)) == 0.0f);
     assert(!service.cycleTaskStatus(project_id));
@@ -28,6 +32,20 @@ int main() {
     assert(service.cycleTaskStatus(second_id));
     assert(service.find(project_id)->status == TaskStatus::Done);
     assert(service.completionRatio(*service.find(project_id)) == 1.0f);
+
+    assert(service.moveNode(second_id, project_id, first_id));
+    std::vector<const Node*> project_children =
+        service.childrenOf(project_id);
+    assert(project_children[0]->id == second_id);
+    assert(project_children[1]->id == first_id);
+    assert(service.moveNode(first_id, project_id, second_id));
+    project_children = service.childrenOf(project_id);
+    assert(project_children[0]->id == first_id);
+    assert(project_children[1]->id == second_id);
+    assert(service.moveNode(first_id, project_id, second_id, true));
+    project_children = service.childrenOf(project_id);
+    assert(project_children[0]->id == second_id);
+    assert(project_children[1]->id == first_id);
 
     const std::string complex_id =
         service.addNode("复杂任务", NodeType::Task).id;
@@ -55,5 +73,26 @@ int main() {
     assert(service.find(inbox_id)->tags.size() == 2);
     assert(service.toggleTag(inbox_id, "#important"));
     assert(service.find(inbox_id)->tags.size() == 1);
+    assert(service.toggleTag(inbox_id, "#important"));
+    assert(service.toggleTag(first_id, "#important"));
+    assert(service.toggleTag(first_id, "#keep"));
+    assert(service.removeTagFromAllNodes("#important"));
+    assert(service.find(inbox_id)->tags.size() == 1);
+    assert(service.find(inbox_id)->tags.front() == "#inbox");
+    assert(service.find(first_id)->tags.size() == 1);
+    assert(service.find(first_id)->tags.front() == "#keep");
+    assert(!service.removeTagFromAllNodes("#missing"));
+
+    assert(service.moveNode(inbox_id, project_id));
+    assert(service.find(inbox_id)->parentId == project_id);
+    assert(service.find(inbox_id)->tags.empty());
+    assert(service.find(project_id)->status == TaskStatus::Doing);
+    assert(!service.moveNode(project_id, first_id));
+
+    assert(service.moveNode(inbox_id, ""));
+    assert(service.find(inbox_id)->parentId.empty());
+    assert(service.find(inbox_id)->tags.size() == 1);
+    assert(service.find(inbox_id)->tags.front() == "#inbox");
+    assert(service.find(project_id)->status == TaskStatus::Done);
     return 0;
 }

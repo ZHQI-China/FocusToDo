@@ -16,7 +16,13 @@ public:
 
     Node& addNode(std::string title, NodeType type, std::string parentId = {});
     Node& addInboxTask(std::string title);
+    bool renameNode(const std::string& id, std::string title);
     bool toggleTag(const std::string& id, const std::string& tag);
+    bool removeTagFromAllNodes(const std::string& tag);
+    bool moveNode(
+        const std::string& id, const std::string& newParentId,
+        const std::string& relativeSiblingId = {},
+        bool insertAfterSibling = false);
     bool cycleTaskStatus(const std::string& id);
     bool removeNode(const std::string& id);
 

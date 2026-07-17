@@ -44,13 +44,24 @@ int main() {
 
     AppState default_state;
     assert(default_state.showTags);
+    assert(default_state.showVersionInfo);
 
     default_state.showTags = false;
+    default_state.showVersionInfo = false;
+    default_state.windowMode = WindowMode::Desktop;
+    default_state.desktopMinimal = true;
+    default_state.tagColors["#工作"] = {0.2f, 0.4f, 0.8f};
     assert(repository.saveSettings(default_state));
 
     AppState loaded_state;
     assert(repository.loadSettings(loaded_state));
     assert(!loaded_state.showTags);
+    assert(!loaded_state.showVersionInfo);
+    assert(loaded_state.windowMode == WindowMode::Desktop);
+    assert(loaded_state.desktopMinimal);
+    assert(loaded_state.tagColors.at("#工作")[0] == 0.2f);
+    assert(loaded_state.tagColors.at("#工作")[1] == 0.4f);
+    assert(loaded_state.tagColors.at("#工作")[2] == 0.8f);
 
     {
         std::ofstream settings(temporary_directory.path() / "settings.json",
@@ -61,5 +72,9 @@ int main() {
     AppState legacy_state;
     assert(repository.loadSettings(legacy_state));
     assert(legacy_state.showTags);
+    assert(legacy_state.showVersionInfo);
+    assert(legacy_state.windowMode == WindowMode::Home);
+    assert(!legacy_state.desktopMinimal);
+    assert(legacy_state.tagColors.empty());
     return 0;
 }

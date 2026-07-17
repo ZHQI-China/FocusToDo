@@ -4,6 +4,7 @@
 #include "service/node_service.h"
 
 #include <array>
+#include <vector>
 
 namespace focustodo {
 
@@ -13,31 +14,43 @@ public:
     UiActions render(AppState& state, NodeService& nodeService);
 
 private:
+    struct NodeHistoryEntry {
+        std::vector<Node> beforeNodes;
+        std::vector<Node> afterNodes;
+        std::string beforeSelectedNodeId;
+        std::string afterSelectedNodeId;
+    };
+
+    void pushNodeHistory(NodeHistoryEntry entry);
+    bool undoNodeOperation(AppState& state, NodeService& nodeService);
+    bool redoNodeOperation(AppState& state, NodeService& nodeService);
     void renderTitleBar(AppState& state, UiActions& actions);
     void renderHome(AppState& state, NodeService& nodeService, UiActions& actions);
     void renderDesktop(AppState& state, NodeService& nodeService, UiActions& actions);
-    void renderSettings(AppState& state, UiActions& actions);
-    void renderNodeDialogs(
+    void renderSettings(
         AppState& state, NodeService& nodeService, UiActions& actions);
     void renderNodeTree(
         AppState& state, NodeService& nodeService, UiActions& actions,
         const std::string& parentId);
     bool nodeMatchesFilter(const Node& node, const NodeService& service, const std::string& filter) const;
 
-    std::array<char, 160> new_project_buffer_{};
     std::array<char, 256> quick_add_buffer_{};
     std::array<char, 160> search_buffer_{};
-    std::array<char, 160> context_add_buffer_{};
     std::array<char, 96> custom_tag_buffer_{};
+    std::array<char, 256> edit_node_buffer_{};
+    std::array<float, 3> edit_tag_color_{0.32f, 0.42f, 0.96f};
     bool settings_popup_requested_ = false;
     bool settings_popup_open_ = false;
-    bool add_child_popup_requested_ = false;
-    bool add_child_popup_open_ = false;
-    bool custom_tag_popup_requested_ = false;
-    bool custom_tag_popup_open_ = false;
-    std::string add_child_parent_id_;
-    std::string custom_tag_node_id_;
+    bool edit_node_focus_requested_ = false;
+    bool edit_tag_focus_requested_ = false;
+    std::string edit_node_id_;
+    std::string edit_tag_node_id_;
+    std::string pending_add_child_parent_id_;
     std::string pending_delete_node_id_;
+    std::vector<NodeHistoryEntry> undo_history_;
+    std::vector<NodeHistoryEntry> redo_history_;
+    bool node_history_recorded_this_frame_ = false;
+    bool node_history_applied_this_frame_ = false;
 };
 
 } // namespace focustodo

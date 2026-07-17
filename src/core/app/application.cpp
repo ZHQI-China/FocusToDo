@@ -75,9 +75,29 @@ int Application::run() {
         return 2;
     }
 
+    if (state.windowMode == WindowMode::Desktop) {
+        state.alwaysOnTopBeforeMinimal =
+            state.desktopDefaultAlwaysOnTop;
+        state.desktopAlwaysOnTop =
+            state.desktopMinimal && state.minimalAutoAlwaysOnTop
+            ? true
+            : state.desktopDefaultAlwaysOnTop;
+        window.setAlwaysOnTop(state.desktopAlwaysOnTop);
+        window.setMode(state.windowMode, state.windowAnchor);
+        window.setMinimalMode(state.desktopMinimal);
+    }
     window.show();
 
     while (window.pollEvents()) {
+        if (window.takeMinimalModeExitRequest()) {
+            state.desktopMinimal = false;
+            window.setMinimalMode(false);
+            if (state.minimalAutoAlwaysOnTop) {
+                state.desktopAlwaysOnTop = state.alwaysOnTopBeforeMinimal;
+                window.setAlwaysOnTop(state.desktopAlwaysOnTop);
+            }
+            repository.saveSettings(state);
+        }
         const ResizeEvent resize = window.takeResizeEvent();
         if (resize.pending) {
             renderer.resize(resize.width, resize.height);
@@ -87,16 +107,18 @@ int Application::run() {
         window.newImGuiFrame();
         ImGui::NewFrame();
 
-        const UiActions actions = ui.render(state, node_service);
+        UiActions actions = ui.render(state, node_service);
         if (actions.switchMode) {
             state.windowMode = actions.targetMode;
             window.setMode(state.windowMode, state.windowAnchor);
+            actions.settingsChanged = true;
         }
         if (actions.topMostChanged) {
             window.setAlwaysOnTop(state.desktopAlwaysOnTop);
         }
         if (actions.minimalModeChanged) {
             window.setMinimalMode(state.desktopMinimal);
+            actions.settingsChanged = true;
         }
         switch (actions.windowAction) {
         case WindowAction::Minimize: window.minimize(); break;
@@ -104,15 +126,22 @@ int Application::run() {
         case WindowAction::Close: window.requestClose(); break;
         default: break;
         }
-        if (actions.dataChanged) {
-            repository.save(node_service.nodes());
-        }
         if (actions.settingsChanged) {
             repository.saveSettings(state);
         }
 
         ImGui::Render();
         renderer.render(ImGui::GetDrawData(), ClearColor{0.0f, 0.0f, 0.0f, 0.0f});
+        if (!actions.moveNodeId.empty() &&
+            node_service.moveNode(
+                actions.moveNodeId, actions.moveParentId,
+                actions.moveRelativeSiblingId, actions.moveAfterSibling)) {
+            state.selectedNodeId = actions.moveNodeId;
+            actions.dataChanged = true;
+        }
+        if (actions.dataChanged) {
+            repository.save(node_service.nodes());
+        }
         if (actions.fontChanged && LoadApplicationFont(state)) {
             renderer.rebuildFonts();
         }

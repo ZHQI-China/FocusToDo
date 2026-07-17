@@ -17,6 +17,7 @@ namespace {
 constexpr wchar_t kWindowClassName[] = L"FocusToDo.MainWindow";
 constexpr int kResizeBorder = 8;
 constexpr int kTitleBarHeight = 56;
+constexpr int kMinimalDragBarBottom = 38;
 
 RECT AnchoredRect(
     const RECT& current, int targetWidth, int targetHeight,
@@ -91,7 +92,7 @@ bool Win32Window::create() {
 
     WNDCLASSEXW window_class{};
     window_class.cbSize = sizeof(window_class);
-    window_class.style = CS_OWNDC;
+    window_class.style = CS_OWNDC | CS_DBLCLKS;
     window_class.lpfnWndProc = StaticWindowProc;
     window_class.hInstance = instance_;
     window_class.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
@@ -183,11 +184,17 @@ void Win32Window::setMode(WindowMode mode, WindowAnchor anchor) {
         ? WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP
         : WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP;
     SetWindowLongPtrW(window_, GWL_EXSTYLE, extended_style);
+    UINT position_flags = SWP_FRAMECHANGED;
+    if (IsWindowVisible(window_)) {
+        position_flags |= SWP_SHOWWINDOW;
+    } else {
+        position_flags |= SWP_NOACTIVATE;
+    }
     SetWindowPos(
         window_, always_on_top_ ? HWND_TOPMOST : HWND_NOTOPMOST,
         target.left, target.top,
         target.right - target.left, target.bottom - target.top,
-        SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        position_flags);
 }
 
 void Win32Window::setAlwaysOnTop(bool enabled) {
@@ -199,6 +206,12 @@ void Win32Window::setAlwaysOnTop(bool enabled) {
 
 void Win32Window::setMinimalMode(bool enabled) {
     minimal_mode_ = enabled;
+}
+
+bool Win32Window::takeMinimalModeExitRequest() {
+    const bool requested = minimal_mode_exit_requested_;
+    minimal_mode_exit_requested_ = false;
+    return requested;
 }
 
 void Win32Window::minimize() {
@@ -275,6 +288,14 @@ LRESULT Win32Window::windowProc(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    case WM_NCLBUTTONDBLCLK:
+        if (wParam == HTCAPTION) {
+            if (minimal_mode_) {
+                minimal_mode_exit_requested_ = true;
+            }
+            return 0;
+        }
+        break;
     case WM_SYSCOMMAND:
         if ((wParam & 0xfff0) == SC_KEYMENU) return 0;
         break;
@@ -312,8 +333,14 @@ LRESULT Win32Window::hitTest(LPARAM lParam) const {
         if (bottom) return HTBOTTOM;
     }
 
-    const int control_width = 176;
-    if (!minimal_mode_ && cursor.y < kTitleBarHeight &&
+    const bool popup_open = ImGui::GetCurrentContext() != nullptr &&
+        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+    if (minimal_mode_ && !popup_open &&
+        cursor.y < kMinimalDragBarBottom) {
+        return HTCAPTION;
+    }
+    const int control_width = 220;
+    if (!minimal_mode_ && !popup_open && cursor.y < kTitleBarHeight &&
         cursor.x < client.right - control_width) {
         return HTCAPTION;
     }

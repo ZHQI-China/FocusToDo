@@ -26,6 +26,7 @@ public:
     void setMode(WindowMode mode, WindowAnchor anchor) override;
     void setAlwaysOnTop(bool enabled) override;
     void setMinimalMode(bool enabled) override;
+    bool takeMinimalModeExitRequest() override;
     void minimize() override;
     void maximizeOrRestore() override;
     void requestClose() override;
@@ -44,6 +45,7 @@ private:
     RECT desktop_rect_{0, 0, 460, 680};
     bool always_on_top_ = false;
     bool minimal_mode_ = false;
+    bool minimal_mode_exit_requested_ = false;
     bool running_ = false;
     bool imgui_initialized_ = false;
 };

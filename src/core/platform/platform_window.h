@@ -27,6 +27,7 @@ public:
     virtual void setMode(WindowMode mode, WindowAnchor anchor) = 0;
     virtual void setAlwaysOnTop(bool enabled) = 0;
     virtual void setMinimalMode(bool enabled) = 0;
+    virtual bool takeMinimalModeExitRequest() = 0;
     virtual void minimize() = 0;
     virtual void maximizeOrRestore() = 0;
     virtual void requestClose() = 0;

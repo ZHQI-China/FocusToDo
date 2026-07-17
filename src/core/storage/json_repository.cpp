@@ -66,6 +66,14 @@ WindowAnchor WindowAnchorFromString(const std::string& value) {
     return WindowAnchor::TopRight;
 }
 
+std::string ToString(WindowMode mode) {
+    return mode == WindowMode::Desktop ? "desktop" : "home";
+}
+
+WindowMode WindowModeFromString(const std::string& value) {
+    return value == "desktop" ? WindowMode::Desktop : WindowMode::Home;
+}
+
 std::filesystem::path ExecutableDirectory() {
 #ifdef _WIN32
     std::array<wchar_t, 32768> path{};
@@ -175,14 +183,37 @@ bool JsonRepository::loadSettings(AppState& state) const {
             : ThemeStyle::Dark;
         state.windowAnchor = WindowAnchorFromString(
             root.value("windowAnchor", std::string("top-right")));
+        state.windowMode = WindowModeFromString(
+            root.value("windowMode", std::string("home")));
+        state.desktopMinimal = root.value(
+            "desktopMinimal", state.desktopMinimal);
+        if (state.windowMode == WindowMode::Home) {
+            state.desktopMinimal = false;
+        }
         state.fontSize = std::clamp(
             root.value("fontSize", state.fontSize), 14.0f, 30.0f);
         state.showHoverHelp = root.value("showHoverHelp", state.showHoverHelp);
         state.showTags = root.value("showTags", state.showTags);
+        state.showVersionInfo = root.value(
+            "showVersionInfo", state.showVersionInfo);
         state.desktopDefaultAlwaysOnTop = root.value(
             "desktopDefaultAlwaysOnTop", state.desktopDefaultAlwaysOnTop);
         state.minimalAutoAlwaysOnTop = root.value(
             "minimalAutoAlwaysOnTop", state.minimalAutoAlwaysOnTop);
+        state.tagColors.clear();
+        const auto colors = root.find("tagColors");
+        if (colors != root.end() && colors->is_object()) {
+            for (const auto& [tag, value] : colors->items()) {
+                if (!value.is_array() || value.size() < 3) {
+                    continue;
+                }
+                state.tagColors[tag] = {
+                    std::clamp(value[0].get<float>(), 0.0f, 1.0f),
+                    std::clamp(value[1].get<float>(), 0.0f, 1.0f),
+                    std::clamp(value[2].get<float>(), 0.0f, 1.0f),
+                };
+            }
+        }
         return true;
     } catch (...) {
         return false;
@@ -197,11 +228,15 @@ bool JsonRepository::saveSettings(const AppState& state) const {
             {"panelOpacityPercent", state.panelOpacityPercent},
             {"theme", state.themeStyle == ThemeStyle::Light ? "light" : "dark"},
             {"windowAnchor", ToString(state.windowAnchor)},
+            {"windowMode", ToString(state.windowMode)},
+            {"desktopMinimal", state.desktopMinimal},
             {"fontSize", state.fontSize},
             {"showHoverHelp", state.showHoverHelp},
             {"showTags", state.showTags},
+            {"showVersionInfo", state.showVersionInfo},
             {"desktopDefaultAlwaysOnTop", state.desktopDefaultAlwaysOnTop},
             {"minimalAutoAlwaysOnTop", state.minimalAutoAlwaysOnTop},
+            {"tagColors", state.tagColors},
         };
         const std::filesystem::path temporary = settings_path_.string() + ".tmp";
         {

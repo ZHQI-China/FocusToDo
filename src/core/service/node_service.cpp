@@ -83,6 +83,15 @@ Node& NodeService::addInboxTask(std::string title) {
     return task;
 }
 
+bool NodeService::renameNode(const std::string& id, std::string title) {
+    Node* node = find(id);
+    if (node == nullptr || title.empty() || node->title == title) {
+        return false;
+    }
+    node->title = std::move(title);
+    return true;
+}
+
 bool NodeService::toggleTag(const std::string& id, const std::string& tag) {
     Node* node = find(id);
     if (node == nullptr || tag.empty()) {
@@ -99,6 +108,81 @@ bool NodeService::toggleTag(const std::string& id, const std::string& tag) {
     } else if (!supportsStatus(*node)) {
         node->status = TaskStatus::None;
     }
+    refreshDerivedStatuses();
+    return true;
+}
+
+bool NodeService::removeTagFromAllNodes(const std::string& tag) {
+    if (tag.empty()) {
+        return false;
+    }
+    bool removed = false;
+    for (Node& node : nodes_) {
+        const auto new_end =
+            std::remove(node.tags.begin(), node.tags.end(), tag);
+        if (new_end != node.tags.end()) {
+            node.tags.erase(new_end, node.tags.end());
+            removed = true;
+        }
+    }
+    if (removed) {
+        refreshDerivedStatuses();
+    }
+    return removed;
+}
+
+bool NodeService::moveNode(
+    const std::string& id, const std::string& newParentId,
+    const std::string& relativeSiblingId, bool insertAfterSibling) {
+    const auto node_it = std::find_if(
+        nodes_.begin(), nodes_.end(),
+        [&](const Node& candidate) { return candidate.id == id; });
+    if (node_it == nodes_.end() || id == newParentId) {
+        return false;
+    }
+    const bool parent_changed = node_it->parentId != newParentId;
+    if (!parent_changed && relativeSiblingId.empty()) {
+        return false;
+    }
+    if (!newParentId.empty()) {
+        const Node* new_parent = find(newParentId);
+        if (new_parent == nullptr || isDescendantOf(*new_parent, id)) {
+            return false;
+        }
+    }
+    if (!relativeSiblingId.empty()) {
+        const Node* sibling = find(relativeSiblingId);
+        if (sibling == nullptr || sibling->id == id ||
+            sibling->parentId != newParentId) {
+            return false;
+        }
+    }
+
+    Node moving_node = std::move(*node_it);
+    nodes_.erase(node_it);
+    moving_node.parentId = newParentId;
+    const auto inbox_tag = std::find(
+        moving_node.tags.begin(), moving_node.tags.end(), "#inbox");
+    if (moving_node.type == NodeType::Task && newParentId.empty()) {
+        if (inbox_tag == moving_node.tags.end()) {
+            moving_node.tags.push_back("#inbox");
+        }
+    } else if (inbox_tag != moving_node.tags.end()) {
+        moving_node.tags.erase(inbox_tag);
+    }
+
+    auto insertion_it = nodes_.end();
+    if (!relativeSiblingId.empty()) {
+        insertion_it = std::find_if(
+            nodes_.begin(), nodes_.end(),
+            [&](const Node& candidate) {
+                return candidate.id == relativeSiblingId;
+            });
+        if (insertAfterSibling && insertion_it != nodes_.end()) {
+            ++insertion_it;
+        }
+    }
+    nodes_.insert(insertion_it, std::move(moving_node));
     refreshDerivedStatuses();
     return true;
 }
