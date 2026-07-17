@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,8 @@ enum class TaskStatus {
     Done,
 };
 
+using Timestamp = std::int64_t;
+
 struct Node {
     std::string id;
     std::string parentId;
@@ -25,6 +28,9 @@ struct Node {
     NodeType type = NodeType::Note;
     TaskStatus status = TaskStatus::None;
     std::vector<std::string> tags;
+    Timestamp createdAt = 0;
+    Timestamp updatedAt = 0;
+    Timestamp completedAt = 0;
 };
 
 struct ProjectStats {

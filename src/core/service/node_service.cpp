@@ -11,6 +11,26 @@ bool HasTag(const Node& node, const char* tag) {
     return std::find(node.tags.begin(), node.tags.end(), tag) != node.tags.end();
 }
 
+Timestamp NowTimestamp() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+void MarkUpdated(Node& node, Timestamp timestamp = NowTimestamp()) {
+    node.updatedAt = std::max(timestamp, node.updatedAt + 1);
+}
+
+void ApplyStatus(Node& node, TaskStatus status, Timestamp timestamp) {
+    if (node.status == status) {
+        return;
+    }
+    node.status = status;
+    MarkUpdated(node, timestamp);
+    node.completedAt =
+        status == TaskStatus::Done ? node.updatedAt : 0;
+}
+
 } // namespace
 
 std::vector<Node>& NodeService::nodes() {
@@ -45,11 +65,14 @@ void NodeService::createSeedData() {
         return;
     }
 
-    Node& project = addNode("完成 FocusToDo 雏形", NodeType::Project);
-    project.status = TaskStatus::Doing;
-    const std::string project_id = project.id;
-    addNode("搭建跨平台应用接口", NodeType::Task, project_id).status = TaskStatus::Done;
-    addNode("实现 Home 主界面", NodeType::Task, project_id).status = TaskStatus::Done;
+    const std::string project_id =
+        addNode("完成 FocusToDo 雏形", NodeType::Project).id;
+    const std::string first_done_id =
+        addNode("搭建跨平台应用接口", NodeType::Task, project_id).id;
+    const std::string second_done_id =
+        addNode("实现 Home 主界面", NodeType::Task, project_id).id;
+    cycleTaskStatus(first_done_id);
+    cycleTaskStatus(second_done_id);
     addNode("实现桌面窗口模式", NodeType::Task, project_id).status = TaskStatus::Todo;
     addNode("验证透明无边框窗口", NodeType::Task, project_id).status = TaskStatus::Todo;
 
@@ -72,6 +95,8 @@ Node& NodeService::addNode(std::string title, NodeType type, std::string parentI
     node.status = type == NodeType::Task || type == NodeType::Project
         ? TaskStatus::Todo
         : TaskStatus::None;
+    node.createdAt = NowTimestamp();
+    node.updatedAt = node.createdAt;
     nodes_.push_back(std::move(node));
     refreshDerivedStatuses();
     return nodes_.back();
@@ -89,6 +114,7 @@ bool NodeService::renameNode(const std::string& id, std::string title) {
         return false;
     }
     node->title = std::move(title);
+    MarkUpdated(*node);
     return true;
 }
 
@@ -108,6 +134,7 @@ bool NodeService::toggleTag(const std::string& id, const std::string& tag) {
     } else if (!supportsStatus(*node)) {
         node->status = TaskStatus::None;
     }
+    MarkUpdated(*node);
     refreshDerivedStatuses();
     return true;
 }
@@ -122,6 +149,7 @@ bool NodeService::removeTagFromAllNodes(const std::string& tag) {
             std::remove(node.tags.begin(), node.tags.end(), tag);
         if (new_end != node.tags.end()) {
             node.tags.erase(new_end, node.tags.end());
+            MarkUpdated(node);
             removed = true;
         }
     }
@@ -161,6 +189,7 @@ bool NodeService::moveNode(
     Node moving_node = std::move(*node_it);
     nodes_.erase(node_it);
     moving_node.parentId = newParentId;
+    MarkUpdated(moving_node);
     const auto inbox_tag = std::find(
         moving_node.tags.begin(), moving_node.tags.end(), "#inbox");
     if (moving_node.type == NodeType::Task && newParentId.empty()) {
@@ -192,9 +221,12 @@ bool NodeService::cycleTaskStatus(const std::string& id) {
     if (node == nullptr || !supportsStatus(*node) || isDerivedStatus(*node)) {
         return false;
     }
-    node->status = node->status == TaskStatus::Done
-        ? TaskStatus::Todo
-        : TaskStatus::Done;
+    ApplyStatus(
+        *node,
+        node->status == TaskStatus::Done
+            ? TaskStatus::Todo
+            : TaskStatus::Done,
+        NowTimestamp());
     refreshDerivedStatuses();
     return true;
 }
@@ -318,10 +350,13 @@ TaskStatus NodeService::calculateDerivedStatus(
 }
 
 void NodeService::refreshDerivedStatuses() {
+    const Timestamp timestamp = NowTimestamp();
     for (Node& node : nodes_) {
         if (isDerivedStatus(node)) {
             std::vector<std::string> active_nodes;
-            node.status = calculateDerivedStatus(node, active_nodes);
+            ApplyStatus(
+                node, calculateDerivedStatus(node, active_nodes),
+                timestamp);
         }
     }
 }

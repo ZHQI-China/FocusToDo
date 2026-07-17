@@ -4,6 +4,7 @@
 #include "service/node_service.h"
 
 #include <array>
+#include <set>
 #include <vector>
 
 namespace focustodo {
@@ -14,6 +15,11 @@ public:
     UiActions render(AppState& state, NodeService& nodeService);
 
 private:
+    enum class HomePage {
+        Projects,
+        Timeline,
+    };
+
     struct NodeHistoryEntry {
         std::vector<Node> beforeNodes;
         std::vector<Node> afterNodes;
@@ -26,6 +32,8 @@ private:
     bool redoNodeOperation(AppState& state, NodeService& nodeService);
     void renderTitleBar(AppState& state, UiActions& actions);
     void renderHome(AppState& state, NodeService& nodeService, UiActions& actions);
+    void renderTimelineArchive(
+        AppState& state, const NodeService& nodeService);
     void renderDesktop(AppState& state, NodeService& nodeService, UiActions& actions);
     void renderSettings(
         AppState& state, NodeService& nodeService, UiActions& actions);
@@ -49,6 +57,9 @@ private:
     std::string pending_delete_node_id_;
     std::vector<NodeHistoryEntry> undo_history_;
     std::vector<NodeHistoryEntry> redo_history_;
+    HomePage home_page_ = HomePage::Projects;
+    int timeline_filter_ = 0;
+    std::set<std::string> collapsed_timeline_days_;
     bool node_history_recorded_this_frame_ = false;
     bool node_history_applied_this_frame_ = false;
 };

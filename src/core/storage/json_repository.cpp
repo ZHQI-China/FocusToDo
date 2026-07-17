@@ -116,16 +116,26 @@ bool JsonRepository::load(std::vector<Node>& nodes) const {
         std::ifstream input(data_path_);
         nlohmann::json root;
         input >> root;
+        if (root.at("version").get<int>() != 2) {
+            return false;
+        }
 
         std::vector<Node> loaded;
-        for (const auto& item : root.value("nodes", nlohmann::json::array())) {
+        for (const auto& item : root.at("nodes")) {
             Node node;
-            node.id = item.value("id", "");
-            node.parentId = item.value("parentId", "");
-            node.title = item.value("title", "未命名节点");
-            node.type = NodeTypeFromString(item.value("type", "note"));
-            node.status = TaskStatusFromString(item.value("status", "none"));
-            node.tags = item.value("tags", std::vector<std::string>{});
+            node.id = item.at("id").get<std::string>();
+            node.parentId = item.at("parentId").get<std::string>();
+            node.title = item.at("title").get<std::string>();
+            node.type = NodeTypeFromString(
+                item.at("type").get<std::string>());
+            node.status = TaskStatusFromString(
+                item.at("status").get<std::string>());
+            node.tags =
+                item.at("tags").get<std::vector<std::string>>();
+            node.createdAt = item.at("createdAt").get<Timestamp>();
+            node.updatedAt = item.at("updatedAt").get<Timestamp>();
+            node.completedAt =
+                item.at("completedAt").get<Timestamp>();
             if (!node.id.empty()) {
                 loaded.push_back(std::move(node));
             }
@@ -141,7 +151,7 @@ bool JsonRepository::save(const std::vector<Node>& nodes) const {
     try {
         std::filesystem::create_directories(data_path_.parent_path());
         nlohmann::json root;
-        root["version"] = 1;
+        root["version"] = 2;
         root["nodes"] = nlohmann::json::array();
         for (const Node& node : nodes) {
             root["nodes"].push_back({
@@ -151,6 +161,9 @@ bool JsonRepository::save(const std::vector<Node>& nodes) const {
                 {"type", ToString(node.type)},
                 {"status", ToString(node.status)},
                 {"tags", node.tags},
+                {"createdAt", node.createdAt},
+                {"updatedAt", node.updatedAt},
+                {"completedAt", node.completedAt},
             });
         }
 

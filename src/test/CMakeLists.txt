@@ -16,7 +16,8 @@ foreach(CPP_FILE IN LISTS TEST_SOURCES)
 
     if(CPP_FILE_NAME STREQUAL "test02-node_status")
         target_sources(${CPP_FILE_NAME} PRIVATE
-            ${CMAKE_SOURCE_DIR}/src/core/service/node_service.cpp)
+            ${CMAKE_SOURCE_DIR}/src/core/service/node_service.cpp
+            ${CMAKE_SOURCE_DIR}/src/core/service/timeline_service.cpp)
     endif()
 
     if(CPP_FILE_NAME STREQUAL "test03-settings")

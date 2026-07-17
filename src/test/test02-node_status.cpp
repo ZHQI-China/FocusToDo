@@ -1,5 +1,7 @@
 #include "service/node_service.h"
+#include "service/timeline_service.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <string>
@@ -18,6 +20,10 @@ int main() {
 
     assert(service.renameNode(project_id, "FocusToDo 雏形项目"));
     assert(service.find(project_id)->title == "FocusToDo 雏形项目");
+    assert(service.find(project_id)->createdAt > 0);
+    assert(
+        service.find(project_id)->updatedAt >
+        service.find(project_id)->createdAt);
     assert(!service.renameNode(project_id, ""));
 
     assert(service.find(project_id)->status == TaskStatus::Todo);
@@ -25,6 +31,10 @@ int main() {
     assert(!service.cycleTaskStatus(project_id));
 
     assert(service.cycleTaskStatus(first_id));
+    assert(service.find(first_id)->completedAt > 0);
+    assert(
+        service.find(first_id)->completedAt ==
+        service.find(first_id)->updatedAt);
     assert(service.find(project_id)->status == TaskStatus::Doing);
     assert(std::abs(
         service.completionRatio(*service.find(project_id)) - 0.5f) < 0.001f);
@@ -60,8 +70,10 @@ int main() {
         service.addNode("普通任务", NodeType::Task).id;
     assert(service.cycleTaskStatus(leaf_id));
     assert(service.find(leaf_id)->status == TaskStatus::Done);
+    assert(service.find(leaf_id)->completedAt > 0);
     assert(service.cycleTaskStatus(leaf_id));
     assert(service.find(leaf_id)->status == TaskStatus::Todo);
+    assert(service.find(leaf_id)->completedAt == 0);
 
     const Node& inbox_task = service.addInboxTask("收集箱任务");
     assert(inbox_task.parentId.empty());
@@ -94,5 +106,26 @@ int main() {
     assert(service.find(inbox_id)->tags.size() == 1);
     assert(service.find(inbox_id)->tags.front() == "#inbox");
     assert(service.find(project_id)->status == TaskStatus::Done);
+
+    const std::vector<TimelineEvent> events =
+        TimelineService::buildEvents(service.nodes());
+    assert(std::any_of(
+        events.begin(), events.end(),
+        [&](const TimelineEvent& event) {
+            return event.nodeId == first_id &&
+                event.type == TimelineEventType::Created;
+        }));
+    assert(std::any_of(
+        events.begin(), events.end(),
+        [&](const TimelineEvent& event) {
+            return event.nodeId == first_id &&
+                event.type == TimelineEventType::Completed;
+        }));
+    assert(std::any_of(
+        events.begin(), events.end(),
+        [&](const TimelineEvent& event) {
+            return event.nodeId == leaf_id &&
+                event.type == TimelineEventType::Updated;
+        }));
     return 0;
 }

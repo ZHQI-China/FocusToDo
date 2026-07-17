@@ -1,7 +1,7 @@
 #pragma once
 
 #ifndef FOCUSTODO_VERSION
-#define FOCUSTODO_VERSION "version 0717"
+#define FOCUSTODO_VERSION "v0717.1"
 #endif
 
 #ifndef FOCUSTODO_AUTHOR

@@ -76,5 +76,32 @@ int main() {
     assert(legacy_state.windowMode == WindowMode::Home);
     assert(!legacy_state.desktopMinimal);
     assert(legacy_state.tagColors.empty());
+
+    Node timeline_node;
+    timeline_node.id = "timeline-node";
+    timeline_node.title = "时间线测试任务";
+    timeline_node.type = NodeType::Task;
+    timeline_node.status = TaskStatus::Done;
+    timeline_node.tags = {"#测试"};
+    timeline_node.createdAt = 1000;
+    timeline_node.updatedAt = 2000;
+    timeline_node.completedAt = 2000;
+    assert(repository.save({timeline_node}));
+
+    std::vector<Node> loaded_nodes;
+    assert(repository.load(loaded_nodes));
+    assert(loaded_nodes.size() == 1);
+    assert(loaded_nodes.front().createdAt == 1000);
+    assert(loaded_nodes.front().updatedAt == 2000);
+    assert(loaded_nodes.front().completedAt == 2000);
+
+    {
+        std::ofstream data(
+            temporary_directory.path() / "data.json",
+            std::ios::trunc);
+        data << R"({"version":1,"nodes":[]})";
+    }
+    loaded_nodes.clear();
+    assert(!repository.load(loaded_nodes));
     return 0;
 }
