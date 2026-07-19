@@ -47,7 +47,6 @@ struct AppState {
     bool showHoverHelp = false;
     bool showTags = true;
     bool showTaskTimers = true;
-    bool showVersionInfo = true;
     std::map<std::string, std::array<float, 3>> tagColors;
 };
 

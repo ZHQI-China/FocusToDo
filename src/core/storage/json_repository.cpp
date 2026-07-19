@@ -215,8 +215,6 @@ bool JsonRepository::loadSettings(AppState& state) const {
         state.showTags = root.value("showTags", state.showTags);
         state.showTaskTimers = root.value(
             "showTaskTimers", state.showTaskTimers);
-        state.showVersionInfo = root.value(
-            "showVersionInfo", state.showVersionInfo);
         state.desktopDefaultAlwaysOnTop = root.value(
             "desktopDefaultAlwaysOnTop", state.desktopDefaultAlwaysOnTop);
         state.minimalAutoAlwaysOnTop = root.value(
@@ -255,7 +253,6 @@ bool JsonRepository::saveSettings(const AppState& state) const {
             {"showHoverHelp", state.showHoverHelp},
             {"showTags", state.showTags},
             {"showTaskTimers", state.showTaskTimers},
-            {"showVersionInfo", state.showVersionInfo},
             {"desktopDefaultAlwaysOnTop", state.desktopDefaultAlwaysOnTop},
             {"minimalAutoAlwaysOnTop", state.minimalAutoAlwaysOnTop},
             {"tagColors", state.tagColors},

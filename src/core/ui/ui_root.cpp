@@ -12,6 +12,14 @@
 #include <set>
 #include <utility>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
 namespace focustodo {
 namespace {
 
@@ -23,6 +31,15 @@ constexpr ImVec4 kAccent(0.32f, 0.42f, 0.96f, 1.0f);
 constexpr ImVec4 kEditableStatusColor(0.66f, 0.48f, 0.96f, 1.0f);
 constexpr ImVec4 kDerivedStatusColor(0.56f, 0.60f, 0.68f, 1.0f);
 constexpr ImVec4 kCompletedStatusColor(0.18f, 0.92f, 0.40f, 1.0f);
+
+void OpenExternalUrl(const char* url) {
+#ifdef _WIN32
+    ShellExecuteA(
+        nullptr, "open", url, nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    (void)url;
+#endif
+}
 
 float NodeRowHeight() {
     return std::max(kNodeButtonSize, ImGui::GetFontSize() + 6.0f);
@@ -94,6 +111,44 @@ std::string FormatTrackedTime(Timestamp milliseconds) {
         static_cast<long long>(minutes),
         static_cast<long long>(seconds));
     return buffer.data();
+}
+
+std::vector<std::string> TimelineAncestorTitles(
+    const NodeService& nodeService, const std::string& nodeId) {
+    std::vector<std::string> ancestors;
+    std::vector<std::string> visited;
+    const Node* current = nodeService.find(nodeId);
+    while (current != nullptr && !current->parentId.empty()) {
+        if (std::find(
+                visited.begin(), visited.end(),
+                current->parentId) != visited.end()) {
+            break;
+        }
+        visited.push_back(current->parentId);
+        current = nodeService.find(current->parentId);
+        if (current != nullptr) {
+            ancestors.push_back(current->title);
+        }
+    }
+    std::reverse(ancestors.begin(), ancestors.end());
+    return ancestors;
+}
+
+bool HasTimelineUpdate(const Node& node) {
+    return node.updatedAt > node.createdAt &&
+        node.updatedAt != node.completedAt;
+}
+
+std::string TimelineAttachedTime(
+    Timestamp timestamp, Timestamp createdAt) {
+    if (TimelineService::dayKey(timestamp) ==
+        TimelineService::dayKey(createdAt)) {
+        return TimelineService::timeLabel(timestamp);
+    }
+    const std::string day =
+        TimelineService::dayKey(timestamp);
+    return day.substr(5) + " " +
+        TimelineService::timeLabel(timestamp);
 }
 
 enum class TitleIcon {
@@ -355,6 +410,7 @@ bool DrawStatusButton(TaskStatus status, bool derived, float completionRatio) {
 void DrawMetric(const char* label, int value) {
     ImGui::BeginGroup();
     ImGui::TextDisabled("%s", label);
+    ImGui::SameLine(0.0f, 6.0f);
     ImGui::Text("%d", value);
     ImGui::EndGroup();
 }
@@ -582,7 +638,7 @@ void UiRoot::renderTitleBar(AppState& state, UiActions& actions) {
     ImGui::SetCursorPos(ImVec2(15.0f, title_y));
     ImGui::TextColored(kAccent, "●");
     ImGui::SameLine();
-    ImGui::TextUnformatted("FocusToDo");
+    ImGui::Text("FocusToDo-%s", FOCUSTODO_VERSION);
 
     if (state.windowMode == WindowMode::Home) {
         ImGui::SetCursorPos(ImVec2(width - 218.0f, 7.0f));
@@ -648,60 +704,14 @@ void UiRoot::renderTitleBar(AppState& state, UiActions& actions) {
 void UiRoot::renderHome(
     AppState& state, NodeService& nodeService, UiActions& actions) {
     const float content_height = ImGui::GetWindowHeight() - kTitleBarHeight;
-    const float sidebar_width = 210.0f;
     const float opacity = static_cast<float>(state.panelOpacityPercent) / 100.0f;
     const bool light = state.themeStyle == ThemeStyle::Light;
 
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, light
-        ? ImVec4(0.93f, 0.95f, 0.98f, opacity)
-        : ImVec4(0.065f, 0.075f, 0.10f, opacity));
-    ImGui::BeginChild("HomeSidebar", ImVec2(sidebar_width, content_height), true);
-    ImGui::Dummy(ImVec2(0.0f, 8.0f));
-    ImGui::TextDisabled("工作区");
-    if (ImGui::Selectable(
-            "项目推进", home_page_ == HomePage::Projects)) {
-        home_page_ = HomePage::Projects;
-    }
-    if (ImGui::Selectable(
-            "时间线归档", home_page_ == HomePage::Timeline)) {
-        home_page_ = HomePage::Timeline;
-    }
-    ImGui::Separator();
-    ImGui::TextDisabled("快速筛选");
-    if (ImGui::Selectable("收集箱", false)) {
-        home_page_ = HomePage::Projects;
-        state.selectedNodeId.clear();
-        state.searchText.clear();
-        search_buffer_.fill('\0');
-    }
-    if (ImGui::Selectable("今天", false)) {
-        home_page_ = HomePage::Timeline;
-    }
-    if (state.showVersionInfo) {
-        ImGui::SetCursorPosY(ImGui::GetWindowHeight() - 62.0f);
-        ImGui::Separator();
-        ImGui::SetWindowFontScale(0.72f);
-        ImGui::TextDisabled("%s", FOCUSTODO_VERSION);
-        ImGui::TextDisabled(
-            "%s  %s", FOCUSTODO_AUTHOR, FOCUSTODO_AUTHOR_EMAIL);
-        ImGui::SetWindowFontScale(1.0f);
-    }
-    ImGui::EndChild();
-    ImGui::PopStyleColor();
-
-    ImGui::SameLine(0.0f, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, light
         ? ImVec4(0.98f, 0.985f, 1.0f, opacity * 0.92f)
         : ImVec4(0.045f, 0.052f, 0.07f, opacity * 0.82f));
     ImGui::BeginChild("HomeContent", ImVec2(0.0f, content_height), false);
     ImGui::Dummy(ImVec2(0.0f, 8.0f));
-
-    if (home_page_ == HomePage::Timeline) {
-        renderTimelineArchive(state, nodeService);
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
-        return;
-    }
 
     if (ImGui::BeginTable("Metrics", 3, ImGuiTableFlags_SizingStretchSame)) {
         ImGui::TableNextColumn(); DrawMetric("项目", nodeService.projectCount());
@@ -712,22 +722,16 @@ void UiRoot::renderHome(
 
     ImGui::Spacing();
     const float available_width = ImGui::GetContentRegionAvail().x;
-    const float tree_width = available_width * 0.64f;
-    ImGui::BeginChild("ProjectTreeCard", ImVec2(tree_width, 0.0f), true);
-    ImGui::TextUnformatted("项目与任务");
-    ImGui::Separator();
-    ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::InputTextWithHint(
-            "##Search", "搜索节点或标签…",
-            search_buffer_.data(), search_buffer_.size())) {
-        state.searchText = search_buffer_.data();
-    }
-    ImGui::Spacing();
-    renderNodeTree(state, nodeService, actions, "");
-    ImGui::EndChild();
+    const float available_height = ImGui::GetContentRegionAvail().y;
+    const float left_width = available_width * 0.52f;
+    const float time_card_height = std::clamp(
+        available_height * 0.38f, 200.0f, 310.0f);
 
-    ImGui::SameLine();
-    ImGui::BeginChild("AttentionCard", ImVec2(0.0f, 0.0f), true);
+    ImGui::BeginChild(
+        "HomeLeftColumn", ImVec2(left_width, 0.0f), false);
+    ImGui::BeginChild(
+        "ProjectTimeCard",
+        ImVec2(0.0f, time_card_height), true);
     ImGui::TextUnformatted("项目耗时统计");
     ImGui::Separator();
     const Timestamp now = NodeService::currentTimestamp();
@@ -754,7 +758,12 @@ void UiRoot::renderHome(
             labels.push_back(label.c_str());
         }
         if (ImPlot::BeginPlot(
-                "##ProjectTimePie", ImVec2(-1.0f, 250.0f),
+                "##ProjectTimePie",
+                ImVec2(
+                    -1.0f,
+                    std::max(
+                        120.0f,
+                        time_card_height - 48.0f)),
                 ImPlotFlags_Equal |
                     ImPlotFlags_NoMouseText |
                     ImPlotFlags_NoMenus |
@@ -772,14 +781,30 @@ void UiRoot::renderHome(
             ImPlot::EndPlot();
         }
     }
-    ImGui::Spacing();
-    ImGui::TextDisabled("进行中的项目与复杂任务");
-    for (const Node& node : nodeService.nodes()) {
-        if (nodeService.isDerivedStatus(node) && node.status == TaskStatus::Doing) {
-            ImGui::BulletText("%s", node.title.c_str());
-        }
-    }
     ImGui::EndChild();
+
+    ImGui::Spacing();
+    ImGui::BeginChild(
+        "ProjectTreeCard", ImVec2(0.0f, 0.0f), true);
+    ImGui::TextUnformatted("项目与任务");
+    ImGui::Separator();
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputTextWithHint(
+            "##Search", "搜索节点或标签…",
+            search_buffer_.data(), search_buffer_.size())) {
+        state.searchText = search_buffer_.data();
+    }
+    ImGui::Spacing();
+    renderNodeTree(state, nodeService, actions, "");
+    ImGui::EndChild();
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+    ImGui::BeginChild(
+        "HomeTimelineColumn", ImVec2(0.0f, 0.0f), false);
+    renderTimelineArchive(state, nodeService);
+    ImGui::EndChild();
+
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
@@ -788,40 +813,12 @@ void UiRoot::renderTimelineArchive(
     AppState& state, const NodeService& nodeService) {
     const std::vector<TimelineEvent> events =
         TimelineService::buildEvents(nodeService.nodes());
-    const int created_count = static_cast<int>(
-        std::count_if(
-            events.begin(), events.end(),
-            [](const TimelineEvent& event) {
-                return event.type == TimelineEventType::Created;
-            }));
-    const int completed_count = static_cast<int>(
-        std::count_if(
-            nodeService.nodes().begin(), nodeService.nodes().end(),
-            [](const Node& node) {
-                return node.type == NodeType::Task &&
-                    node.completedAt > 0;
-            }));
-    std::set<std::string> recorded_days;
-    for (const TimelineEvent& event : events) {
-        recorded_days.insert(TimelineService::dayKey(event.time));
-    }
-
-    if (ImGui::BeginTable(
-            "TimelineMetrics", 3,
-            ImGuiTableFlags_SizingStretchSame)) {
-        ImGui::TableNextColumn();
-        DrawMetric("累计创建节点", created_count);
-        ImGui::TableNextColumn();
-        DrawMetric("累计完成任务", completed_count);
-        ImGui::TableNextColumn();
-        DrawMetric(
-            "有记录的日期",
-            static_cast<int>(recorded_days.size()));
-        ImGui::EndTable();
-    }
-
-    ImGui::Spacing();
     ImGui::BeginChild("TimelineArchiveCard", ImVec2(0.0f, 0.0f), true);
+    ImDrawList* timeline_draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 timeline_clip_min =
+        timeline_draw_list->GetClipRectMin();
+    const ImVec2 timeline_clip_max =
+        timeline_draw_list->GetClipRectMax();
     ImGui::TextUnformatted("时间线归档");
 
     const auto draw_filter_button =
@@ -845,30 +842,28 @@ void UiRoot::renderTimelineArchive(
     ImGui::Spacing();
     draw_filter_button("全部", 0);
     ImGui::SameLine();
-    draw_filter_button("创建", 1);
+    draw_filter_button("已完成", 1);
     ImGui::SameLine();
-    draw_filter_button("完成", 2);
-    ImGui::SameLine();
-    draw_filter_button("更新", 3);
+    draw_filter_button("有更新", 2);
     ImGui::Separator();
 
-    const auto matches_filter =
-        [&](const TimelineEvent& event) {
-            switch (timeline_filter_) {
-            case 1:
-                return event.type == TimelineEventType::Created;
-            case 2:
-                return event.type == TimelineEventType::Completed;
-            case 3:
-                return event.type == TimelineEventType::Updated;
-            default:
-                return true;
-            }
-        };
-
     std::vector<const TimelineEvent*> filtered;
+    filtered.reserve(nodeService.nodes().size());
     for (const TimelineEvent& event : events) {
-        if (matches_filter(event)) {
+        if (event.type != TimelineEventType::Created) {
+            continue;
+        }
+        const Node* node = nodeService.find(event.nodeId);
+        if (node == nullptr) {
+            continue;
+        }
+        const bool matches =
+            timeline_filter_ == 0 ||
+            (timeline_filter_ == 1 &&
+             node->completedAt > 0) ||
+            (timeline_filter_ == 2 &&
+             HasTimelineUpdate(*node));
+        if (matches) {
             filtered.push_back(&event);
         }
     }
@@ -908,60 +903,136 @@ void UiRoot::renderTimelineArchive(
             TimelineService::dateLabel(filtered[first]->time).c_str());
         ImGui::SameLine();
         ImGui::TextDisabled(
-            "%d 条记录", static_cast<int>(last - first));
+            "%d 个节点", static_cast<int>(last - first));
 
         ImVec2 previous_dot_center{};
         bool has_previous_dot = false;
-        if (!collapsed) {
-            ImGui::Indent(28.0f);
-        }
         for (std::size_t index = first;
              !collapsed && index < last; ++index) {
             const TimelineEvent& event = *filtered[index];
+            const Node* node = nodeService.find(event.nodeId);
+            if (node == nullptr) {
+                continue;
+            }
+            const std::vector<std::string> ancestors =
+                TimelineAncestorTitles(nodeService, event.nodeId);
+            const float hierarchy_font_size =
+                std::max(10.0f, ImGui::GetFontSize() * 0.68f);
+            const float hierarchy_line_height =
+                hierarchy_font_size + 3.0f;
+            struct AttachedEvent {
+                const char* label;
+                Timestamp time;
+                ImVec4 color;
+            };
+            std::vector<AttachedEvent> attached_events{
+                {"创建", node->createdAt, kAccent}};
+            if (HasTimelineUpdate(*node)) {
+                attached_events.push_back(
+                    {"更新", node->updatedAt,
+                     kEditableStatusColor});
+            }
+            if (node->completedAt > 0) {
+                attached_events.push_back(
+                    {"完成", node->completedAt,
+                     kCompletedStatusColor});
+            }
+            std::sort(
+                attached_events.begin(), attached_events.end(),
+                [](const AttachedEvent& left,
+                   const AttachedEvent& right) {
+                    return left.time > right.time;
+                });
+            const float attached_font_size =
+                std::max(10.0f, ImGui::GetFontSize() * 0.76f);
+            const float attached_line_height =
+                attached_font_size + 0.5f;
+            const float content_height = std::max(
+                static_cast<float>(ancestors.size()) *
+                        hierarchy_line_height +
+                    ImGui::GetTextLineHeightWithSpacing(),
+                static_cast<float>(attached_events.size()) *
+                    attached_line_height);
+            const float event_row_height =
+                content_height +
+                ImGui::GetStyle().CellPadding.y * 2.0f + 4.0f;
             ImGui::PushID(event.nodeId.c_str());
-            ImGui::PushID(static_cast<int>(event.type));
             if (ImGui::BeginTable(
                     "##TimelineEvent", 3,
                     ImGuiTableFlags_RowBg |
                         ImGuiTableFlags_SizingStretchProp |
                         ImGuiTableFlags_BordersInnerH)) {
                 ImGui::TableSetupColumn(
-                    "##Dot", ImGuiTableColumnFlags_WidthFixed, 22.0f);
+                    "##Meta",
+                    ImGuiTableColumnFlags_WidthStretch, 1.0f);
                 ImGui::TableSetupColumn(
-                    "##Event", ImGuiTableColumnFlags_WidthStretch);
+                    "##Axis", ImGuiTableColumnFlags_WidthFixed, 30.0f);
                 ImGui::TableSetupColumn(
-                    "##Type", ImGuiTableColumnFlags_WidthFixed, 58.0f);
-                ImGui::TableNextRow();
+                    "##Event",
+                    ImGuiTableColumnFlags_WidthStretch, 2.0f);
+                ImGui::TableNextRow(
+                    ImGuiTableRowFlags_None,
+                    event_row_height);
                 ImGui::TableSetColumnIndex(0);
-                const ImVec4 event_color =
-                    event.type == TimelineEventType::Completed
+                const float attached_block_height =
+                    static_cast<float>(attached_events.size()) *
+                    attached_line_height;
+                ImGui::SetCursorPosY(
+                    ImGui::GetCursorPosY() +
+                    std::max(
+                        0.0f,
+                        (content_height -
+                         attached_block_height) * 0.5f));
+                for (const AttachedEvent& attached :
+                     attached_events) {
+                    const std::string attached_label =
+                        std::string(attached.label) + "  " +
+                        TimelineAttachedTime(
+                            attached.time, node->createdAt);
+                    const float attached_width =
+                        ImGui::GetFont()->CalcTextSizeA(
+                            attached_font_size, 100000.0f,
+                            0.0f, attached_label.c_str()).x;
+                    const float attached_available =
+                        ImGui::GetContentRegionAvail().x;
+                    const ImVec2 attached_position(
+                        ImGui::GetCursorScreenPos().x +
+                            std::max(
+                                0.0f,
+                                attached_available -
+                                    attached_width - 5.0f),
+                        ImGui::GetCursorScreenPos().y);
+                    timeline_draw_list->AddText(
+                        ImGui::GetFont(), attached_font_size,
+                        attached_position,
+                        ImGui::GetColorU32(attached.color),
+                        attached_label.c_str());
+                    ImGui::Dummy(
+                        ImVec2(0.0f, attached_line_height));
+                }
+
+                ImGui::TableSetColumnIndex(1);
+                const ImVec4 dot_color =
+                    node->completedAt > 0
                     ? kCompletedStatusColor
-                    : (event.type == TimelineEventType::Updated
+                    : (HasTimelineUpdate(*node)
                         ? kEditableStatusColor
                         : kAccent);
                 const ImVec2 dot_cursor =
                     ImGui::GetCursorScreenPos();
                 const float dot_radius = 4.5f;
                 const ImVec2 dot_center(
-                    dot_cursor.x + 8.0f,
-                    dot_cursor.y + ImGui::GetTextLineHeight() * 0.5f);
-                ImDrawList* draw_list = ImGui::GetWindowDrawList();
-                const ImVec2 window_position =
-                    ImGui::GetWindowPos();
-                const ImVec2 content_min =
-                    ImGui::GetWindowContentRegionMin();
-                const ImVec2 content_max =
-                    ImGui::GetWindowContentRegionMax();
-                draw_list->PushClipRect(
-                    ImVec2(
-                        window_position.x + content_min.x,
-                        window_position.y + content_min.y),
-                    ImVec2(
-                        window_position.x + content_max.x,
-                        window_position.y + content_max.y),
-                    false);
+                    dot_cursor.x +
+                        ImGui::GetContentRegionAvail().x * 0.5f,
+                    dot_cursor.y +
+                        std::max(
+                            ImGui::GetTextLineHeight() * 0.5f,
+                            event_row_height * 0.5f -
+                                ImGui::GetStyle().CellPadding.y));
+                timeline_draw_list->PushClipRect(
+                    timeline_clip_min, timeline_clip_max, false);
                 if (has_previous_dot) {
-                    draw_list->AddLine(
+                    timeline_draw_list->AddLine(
                         ImVec2(
                             previous_dot_center.x,
                             previous_dot_center.y + dot_radius),
@@ -974,40 +1045,117 @@ void UiRoot::renderTimelineArchive(
                                 kAccent.z, 0.48f)),
                         2.0f);
                 }
-                draw_list->AddCircleFilled(
+                timeline_draw_list->AddCircleFilled(
                     dot_center, dot_radius,
-                    ImGui::GetColorU32(event_color));
-                draw_list->PopClipRect();
+                    ImGui::GetColorU32(dot_color));
+                timeline_draw_list->PopClipRect();
                 ImGui::Dummy(
-                    ImVec2(16.0f, ImGui::GetTextLineHeight()));
+                    ImVec2(
+                        ImGui::GetContentRegionAvail().x,
+                        ImGui::GetTextLineHeight()));
                 previous_dot_center = dot_center;
                 has_previous_dot = true;
 
-                ImGui::TableSetColumnIndex(1);
+                ImGui::TableSetColumnIndex(2);
+                const ImVec2 tree_origin =
+                    ImGui::GetCursorScreenPos();
+                const ImU32 hierarchy_text_color =
+                    ImGui::GetColorU32(ImVec4(
+                        ImGui::GetStyleColorVec4(
+                            ImGuiCol_TextDisabled).x,
+                        ImGui::GetStyleColorVec4(
+                            ImGuiCol_TextDisabled).y,
+                        ImGui::GetStyleColorVec4(
+                            ImGuiCol_TextDisabled).z,
+                        0.42f));
+                const ImU32 hierarchy_line_color =
+                    ImGui::GetColorU32(ImVec4(
+                        kDerivedStatusColor.x,
+                        kDerivedStatusColor.y,
+                        kDerivedStatusColor.z, 0.40f));
+                std::vector<ImVec2> tree_points;
+                tree_points.reserve(ancestors.size() + 1);
+                for (std::size_t ancestor_index = 0;
+                     ancestor_index < ancestors.size();
+                     ++ancestor_index) {
+                    const ImVec2 point(
+                        tree_origin.x + 5.0f +
+                            static_cast<float>(
+                                ancestor_index) * 14.0f,
+                        tree_origin.y +
+                            hierarchy_font_size * 0.5f +
+                            static_cast<float>(
+                                ancestor_index) *
+                                hierarchy_line_height);
+                    tree_points.push_back(point);
+                    timeline_draw_list->AddText(
+                        ImGui::GetFont(), hierarchy_font_size,
+                        ImVec2(
+                            point.x + 8.0f,
+                            point.y -
+                                hierarchy_font_size * 0.5f),
+                        hierarchy_text_color,
+                        ancestors[ancestor_index].c_str());
+                }
+                const ImVec2 current_tree_point(
+                    tree_origin.x + 5.0f +
+                        static_cast<float>(
+                            ancestors.size()) * 14.0f,
+                    tree_origin.y +
+                        static_cast<float>(
+                            ancestors.size()) *
+                            hierarchy_line_height +
+                        ImGui::GetTextLineHeight() * 0.5f);
+                tree_points.push_back(current_tree_point);
+                for (std::size_t point_index = 1;
+                     point_index < tree_points.size();
+                     ++point_index) {
+                    const ImVec2& parent_point =
+                        tree_points[point_index - 1];
+                    const ImVec2& child_point =
+                        tree_points[point_index];
+                    timeline_draw_list->AddLine(
+                        parent_point,
+                        ImVec2(
+                            parent_point.x, child_point.y),
+                        hierarchy_line_color, 1.4f);
+                    timeline_draw_list->AddLine(
+                        ImVec2(
+                            parent_point.x, child_point.y),
+                        child_point,
+                        hierarchy_line_color, 1.4f);
+                }
+                for (std::size_t point_index = 0;
+                     point_index < ancestors.size();
+                     ++point_index) {
+                    timeline_draw_list->AddCircleFilled(
+                        tree_points[point_index], 3.0f,
+                        hierarchy_line_color);
+                }
+                if (node->completedAt > 0) {
+                    timeline_draw_list->AddCircleFilled(
+                        current_tree_point, 4.5f,
+                        ImGui::GetColorU32(dot_color));
+                } else {
+                    timeline_draw_list->AddCircle(
+                        current_tree_point, 4.5f,
+                        ImGui::GetColorU32(dot_color),
+                        0, 1.6f);
+                }
+                ImGui::SetCursorScreenPos(ImVec2(
+                    current_tree_point.x + 8.0f,
+                    current_tree_point.y -
+                        ImGui::GetTextLineHeight() * 0.5f));
                 if (ImGui::Selectable(
                         event.title.c_str(), false,
                         ImGuiSelectableFlags_AllowDoubleClick)) {
                     state.selectedNodeId = event.nodeId;
                     state.searchText.clear();
                     search_buffer_.fill('\0');
-                    home_page_ = HomePage::Projects;
                 }
-                ImGui::TextDisabled(
-                    "%s · %s",
-                    TimelineService::timeLabel(event.time).c_str(),
-                    event.path.c_str());
-
-                ImGui::TableSetColumnIndex(2);
-                ImGui::TextColored(
-                    event_color, "%s",
-                    TimelineService::typeLabel(event.type));
                 ImGui::EndTable();
             }
             ImGui::PopID();
-            ImGui::PopID();
-        }
-        if (!collapsed) {
-            ImGui::Unindent(28.0f);
         }
         ImGui::PopID();
         first = last;
@@ -1085,7 +1233,10 @@ void UiRoot::renderSettings(
     if (ImGui::BeginTabBar("##SettingsNavigation")) {
         if (ImGui::BeginTabItem("界面设置")) {
             ImGui::Spacing();
+            constexpr float settings_control_x = 150.0f;
+            ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("面板透明度");
+            ImGui::SameLine(settings_control_x);
             ImGui::SetNextItemWidth(-1.0f);
             if (ImGui::SliderInt(
                     "##PanelOpacity", &state.panelOpacityPercent,
@@ -1096,7 +1247,9 @@ void UiRoot::renderSettings(
             const char* theme_names[] = {"黑色", "白色"};
             int theme_index =
                 state.themeStyle == ThemeStyle::Dark ? 0 : 1;
+            ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("样式");
+            ImGui::SameLine(settings_control_x);
             ImGui::SetNextItemWidth(-1.0f);
             if (ImGui::Combo(
                     "##ThemeStyle", &theme_index, theme_names, 2)) {
@@ -1110,7 +1263,9 @@ void UiRoot::renderSettings(
             const char* anchor_names[] = {
                 "左上", "右上", "左下", "右下", "居中"};
             int anchor_index = static_cast<int>(state.windowAnchor);
+            ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("窗口切换锚点");
+            ImGui::SameLine(settings_control_x);
             ImGui::SetNextItemWidth(-1.0f);
             if (ImGui::Combo(
                     "##WindowAnchor", &anchor_index,
@@ -1120,7 +1275,9 @@ void UiRoot::renderSettings(
                 actions.settingsChanged = true;
             }
 
+            ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("字体大小");
+            ImGui::SameLine(settings_control_x);
             ImGui::SetNextItemWidth(-1.0f);
             if (ImGui::SliderFloat(
                     "##FontSize", &state.fontSize,
@@ -1136,10 +1293,6 @@ void UiRoot::renderSettings(
             }
             if (ImGui::Checkbox(
                     "显示任务计时", &state.showTaskTimers)) {
-                actions.settingsChanged = true;
-            }
-            if (ImGui::Checkbox(
-                    "显示版本信息", &state.showVersionInfo)) {
                 actions.settingsChanged = true;
             }
             if (ImGui::Checkbox(
@@ -1259,6 +1412,64 @@ void UiRoot::renderSettings(
                 if (state.tagColors.erase(tag_to_delete) > 0) {
                     actions.settingsChanged = true;
                 }
+            }
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("关于")) {
+            ImGui::Spacing();
+            ImGui::Text("FocusToDo-%s", FOCUSTODO_VERSION);
+            ImGui::TextDisabled("专注于项目、任务与时间记录");
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            if (ImGui::BeginTable(
+                    "##AboutInfo", 2,
+                    ImGuiTableFlags_RowBg |
+                        ImGuiTableFlags_BordersInnerH |
+                        ImGuiTableFlags_SizingStretchProp)) {
+                ImGui::TableSetupColumn(
+                    "项目", ImGuiTableColumnFlags_WidthFixed, 80.0f);
+                ImGui::TableSetupColumn(
+                    "信息", ImGuiTableColumnFlags_WidthStretch);
+
+                const auto draw_about_row =
+                    [](const char* label, const char* value) {
+                        ImGui::TableNextRow();
+                        ImGui::TableSetColumnIndex(0);
+                        ImGui::TextDisabled("%s", label);
+                        ImGui::TableSetColumnIndex(1);
+                        ImGui::TextWrapped("%s", value);
+                    };
+                draw_about_row("版本", FOCUSTODO_VERSION);
+                draw_about_row("作者", FOCUSTODO_AUTHOR);
+                draw_about_row("邮箱", FOCUSTODO_AUTHOR_EMAIL);
+
+                const auto draw_link_row =
+                    [](const char* label, const char* url) {
+                        ImGui::TableNextRow();
+                        ImGui::TableSetColumnIndex(0);
+                        ImGui::TextDisabled("%s", label);
+                        ImGui::TableSetColumnIndex(1);
+                        ImGui::PushStyleColor(
+                            ImGuiCol_Text, kAccent);
+                        ImGui::TextWrapped("%s", url);
+                        ImGui::PopStyleColor();
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetMouseCursor(
+                                ImGuiMouseCursor_Hand);
+                        }
+                        if (ImGui::IsItemClicked()) {
+                            OpenExternalUrl(url);
+                        }
+                    };
+                draw_link_row(
+                    "Gitee",
+                    "https://gitee.com/zhqiii/FocusToDo");
+                draw_link_row(
+                    "GitHub",
+                    "https://github.com/ZHQI-China/FocusToDo");
+                ImGui::EndTable();
             }
             ImGui::EndTabItem();
         }

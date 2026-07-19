@@ -15,11 +15,6 @@ public:
     UiActions render(AppState& state, NodeService& nodeService);
 
 private:
-    enum class HomePage {
-        Projects,
-        Timeline,
-    };
-
     struct NodeHistoryEntry {
         std::vector<Node> beforeNodes;
         std::vector<Node> afterNodes;
@@ -58,7 +53,6 @@ private:
     std::string pending_delete_node_id_;
     std::vector<NodeHistoryEntry> undo_history_;
     std::vector<NodeHistoryEntry> redo_history_;
-    HomePage home_page_ = HomePage::Projects;
     int timeline_filter_ = 0;
     std::set<std::string> collapsed_timeline_days_;
     bool node_history_recorded_this_frame_ = false;

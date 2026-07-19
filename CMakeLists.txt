@@ -103,7 +103,7 @@ set_source_files_properties(
 # ==========================================
 if(WIN32)
     set_target_properties(FocusToDo PROPERTIES WIN32_EXECUTABLE TRUE)
-    target_link_libraries(FocusToDo PRIVATE d3d11 dxgi dcomp dwmapi)
+    target_link_libraries(FocusToDo PRIVATE d3d11 dxgi dcomp dwmapi shell32)
 else()
     target_link_libraries(FocusToDo PRIVATE spdlog::spdlog nlohmann_json::nlohmann_json)
 endif()
