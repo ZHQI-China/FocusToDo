@@ -1,4 +1,5 @@
 #include "app/app_state.h"
+#include "storage/font_character_repository.h"
 #include "storage/json_repository.h"
 
 #include <cassert>
@@ -41,12 +42,20 @@ private:
 int main() {
     TemporaryDirectory temporary_directory;
     JsonRepository repository(temporary_directory.path());
+    FontCharacterRepository font_characters(
+        temporary_directory.path());
+    assert(font_characters.ensureExists());
+    assert(std::filesystem::exists(font_characters.path()));
+    assert(font_characters.append(u8"函"));
+    assert(font_characters.load() == u8"函");
 
     AppState default_state;
     assert(default_state.showTags);
+    assert(default_state.showTaskTimers);
     assert(default_state.showVersionInfo);
 
     default_state.showTags = false;
+    default_state.showTaskTimers = false;
     default_state.showVersionInfo = false;
     default_state.windowMode = WindowMode::Desktop;
     default_state.desktopMinimal = true;
@@ -56,6 +65,7 @@ int main() {
     AppState loaded_state;
     assert(repository.loadSettings(loaded_state));
     assert(!loaded_state.showTags);
+    assert(!loaded_state.showTaskTimers);
     assert(!loaded_state.showVersionInfo);
     assert(loaded_state.windowMode == WindowMode::Desktop);
     assert(loaded_state.desktopMinimal);
@@ -86,6 +96,8 @@ int main() {
     timeline_node.createdAt = 1000;
     timeline_node.updatedAt = 2000;
     timeline_node.completedAt = 2000;
+    timeline_node.trackedMilliseconds = 12345;
+    timeline_node.timerStartedAt = 9000;
     assert(repository.save({timeline_node}));
 
     std::vector<Node> loaded_nodes;
@@ -94,6 +106,8 @@ int main() {
     assert(loaded_nodes.front().createdAt == 1000);
     assert(loaded_nodes.front().updatedAt == 2000);
     assert(loaded_nodes.front().completedAt == 2000);
+    assert(loaded_nodes.front().trackedMilliseconds == 12345);
+    assert(loaded_nodes.front().timerStartedAt == 9000);
 
     {
         std::ofstream data(

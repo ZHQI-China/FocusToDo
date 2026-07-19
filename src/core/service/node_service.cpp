@@ -17,6 +17,10 @@ Timestamp NowTimestamp() {
         .count();
 }
 
+Timestamp ResolveTimestamp(Timestamp timestamp) {
+    return timestamp > 0 ? timestamp : NowTimestamp();
+}
+
 void MarkUpdated(Node& node, Timestamp timestamp = NowTimestamp()) {
     node.updatedAt = std::max(timestamp, node.updatedAt + 1);
 }
@@ -44,6 +48,10 @@ const std::vector<Node>& NodeService::nodes() const {
 void NodeService::replace(std::vector<Node> nodes) {
     nodes_ = std::move(nodes);
     for (Node& node : nodes_) {
+        node.trackedMilliseconds =
+            std::max<Timestamp>(0, node.trackedMilliseconds);
+        node.timerStartedAt =
+            std::max<Timestamp>(0, node.timerStartedAt);
         if (node.type == NodeType::Project && !HasTag(node, "#project")) {
             node.tags.push_back("#project");
         }
@@ -231,6 +239,66 @@ bool NodeService::cycleTaskStatus(const std::string& id) {
     return true;
 }
 
+bool NodeService::startTimer(
+    const std::string& id, Timestamp now) {
+    Node* node = find(id);
+    if (node == nullptr || node->timerStartedAt > 0) {
+        return false;
+    }
+    const Timestamp timestamp = ResolveTimestamp(now);
+    node->timerStartedAt = timestamp;
+    if (supportsStatus(*node) && !isDerivedStatus(*node) &&
+        node->status == TaskStatus::Done) {
+        ApplyStatus(*node, TaskStatus::Todo, timestamp);
+    } else {
+        MarkUpdated(*node, timestamp);
+    }
+    refreshDerivedStatuses();
+    return true;
+}
+
+bool NodeService::pauseTimer(
+    const std::string& id, Timestamp now) {
+    Node* node = find(id);
+    if (node == nullptr || node->timerStartedAt <= 0) {
+        return false;
+    }
+    const Timestamp timestamp = ResolveTimestamp(now);
+    node->trackedMilliseconds +=
+        std::max<Timestamp>(0, timestamp - node->timerStartedAt);
+    node->timerStartedAt = 0;
+    MarkUpdated(*node, timestamp);
+    return true;
+}
+
+bool NodeService::finishTimer(
+    const std::string& id, Timestamp now) {
+    Node* node = find(id);
+    if (node == nullptr ||
+        (node->timerStartedAt <= 0 &&
+         node->trackedMilliseconds <= 0)) {
+        return false;
+    }
+    const Timestamp timestamp = ResolveTimestamp(now);
+    if (node->timerStartedAt > 0) {
+        node->trackedMilliseconds +=
+            std::max<Timestamp>(
+                0, timestamp - node->timerStartedAt);
+        node->timerStartedAt = 0;
+    }
+    if (supportsStatus(*node) && !isDerivedStatus(*node)) {
+        if (node->status != TaskStatus::Done) {
+            ApplyStatus(*node, TaskStatus::Done, timestamp);
+        } else {
+            MarkUpdated(*node, timestamp);
+        }
+    } else {
+        MarkUpdated(*node, timestamp);
+    }
+    refreshDerivedStatuses();
+    return true;
+}
+
 bool NodeService::removeNode(const std::string& id) {
     const auto old_size = nodes_.size();
     nodes_.erase(
@@ -294,6 +362,62 @@ float NodeService::completionRatio(const Node& node) const {
     return total > 0
         ? static_cast<float>(completed) / static_cast<float>(total)
         : 0.0f;
+}
+
+Timestamp NodeService::elapsedMilliseconds(
+    const Node& node, Timestamp now) const {
+    Timestamp elapsed =
+        std::max<Timestamp>(0, node.trackedMilliseconds);
+    if (node.timerStartedAt > 0) {
+        elapsed += std::max<Timestamp>(
+            0, ResolveTimestamp(now) - node.timerStartedAt);
+    }
+    return elapsed;
+}
+
+std::vector<ProjectTimeStats> NodeService::projectTimeStats(
+    Timestamp now) const {
+    const Timestamp timestamp = ResolveTimestamp(now);
+    std::vector<ProjectTimeStats> result;
+    for (const Node& node : nodes_) {
+        if (isProject(node)) {
+            result.push_back({node.id, node.title, 0});
+        }
+    }
+    for (const Node& node : nodes_) {
+        const Timestamp elapsed =
+            elapsedMilliseconds(node, timestamp);
+        if (elapsed <= 0) {
+            continue;
+        }
+        const Node* current = &node;
+        std::vector<std::string> visited;
+        while (current != nullptr &&
+               std::find(
+                   visited.begin(), visited.end(), current->id) ==
+                   visited.end()) {
+            visited.push_back(current->id);
+            if (isProject(*current)) {
+                const auto project = std::find_if(
+                    result.begin(), result.end(),
+                    [&](const ProjectTimeStats& stats) {
+                        return stats.projectId == current->id;
+                    });
+                if (project != result.end()) {
+                    project->trackedMilliseconds += elapsed;
+                }
+                break;
+            }
+            current = current->parentId.empty()
+                ? nullptr
+                : find(current->parentId);
+        }
+    }
+    return result;
+}
+
+Timestamp NodeService::currentTimestamp() {
+    return NowTimestamp();
 }
 
 void NodeService::collectLeafProgress(

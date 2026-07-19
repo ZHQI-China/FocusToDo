@@ -136,6 +136,10 @@ bool JsonRepository::load(std::vector<Node>& nodes) const {
             node.updatedAt = item.at("updatedAt").get<Timestamp>();
             node.completedAt =
                 item.at("completedAt").get<Timestamp>();
+            node.trackedMilliseconds =
+                item.value("trackedMilliseconds", Timestamp{0});
+            node.timerStartedAt =
+                item.value("timerStartedAt", Timestamp{0});
             if (!node.id.empty()) {
                 loaded.push_back(std::move(node));
             }
@@ -164,6 +168,8 @@ bool JsonRepository::save(const std::vector<Node>& nodes) const {
                 {"createdAt", node.createdAt},
                 {"updatedAt", node.updatedAt},
                 {"completedAt", node.completedAt},
+                {"trackedMilliseconds", node.trackedMilliseconds},
+                {"timerStartedAt", node.timerStartedAt},
             });
         }
 
@@ -207,6 +213,8 @@ bool JsonRepository::loadSettings(AppState& state) const {
             root.value("fontSize", state.fontSize), 14.0f, 30.0f);
         state.showHoverHelp = root.value("showHoverHelp", state.showHoverHelp);
         state.showTags = root.value("showTags", state.showTags);
+        state.showTaskTimers = root.value(
+            "showTaskTimers", state.showTaskTimers);
         state.showVersionInfo = root.value(
             "showVersionInfo", state.showVersionInfo);
         state.desktopDefaultAlwaysOnTop = root.value(
@@ -246,6 +254,7 @@ bool JsonRepository::saveSettings(const AppState& state) const {
             {"fontSize", state.fontSize},
             {"showHoverHelp", state.showHoverHelp},
             {"showTags", state.showTags},
+            {"showTaskTimers", state.showTaskTimers},
             {"showVersionInfo", state.showVersionInfo},
             {"desktopDefaultAlwaysOnTop", state.desktopDefaultAlwaysOnTop},
             {"minimalAutoAlwaysOnTop", state.minimalAutoAlwaysOnTop},

@@ -32,10 +32,23 @@ public:
     void requestClose() override;
 
 private:
+    enum class EdgeDock {
+        None,
+        Left,
+        Top,
+        Right,
+        Bottom,
+    };
+
     static LRESULT CALLBACK StaticWindowProc(
         HWND window, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT windowProc(UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT hitTest(LPARAM lParam) const;
+    void updateEdgeAutoHide();
+    void snapToEdgeIfNeeded();
+    void collapseEdgeDock();
+    void expandEdgeDock();
+    void clearEdgeDock(bool restoreWindow);
 
     HWND window_ = nullptr;
     HINSTANCE instance_ = nullptr;
@@ -46,6 +59,11 @@ private:
     bool always_on_top_ = false;
     bool minimal_mode_ = false;
     bool minimal_mode_exit_requested_ = false;
+    EdgeDock edge_dock_ = EdgeDock::None;
+    RECT edge_expanded_rect_{};
+    bool edge_dock_collapsed_ = false;
+    bool in_size_move_ = false;
+    ULONGLONG edge_expanded_at_ = 0;
     bool running_ = false;
     bool imgui_initialized_ = false;
 };

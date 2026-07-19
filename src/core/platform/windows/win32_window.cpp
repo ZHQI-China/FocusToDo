@@ -6,6 +6,7 @@
 #include "imgui_impl_win32.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <windowsx.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
@@ -18,6 +19,9 @@ constexpr wchar_t kWindowClassName[] = L"FocusToDo.MainWindow";
 constexpr int kResizeBorder = 8;
 constexpr int kTitleBarHeight = 56;
 constexpr int kMinimalDragBarBottom = 38;
+constexpr int kEdgeSnapDistance = 24;
+constexpr int kEdgeRevealSize = 12;
+constexpr ULONGLONG kEdgeCollapseDelayMs = 450;
 
 RECT AnchoredRect(
     const RECT& current, int targetWidth, int targetHeight,
@@ -70,6 +74,17 @@ void KeepRectInWorkArea(HWND window, RECT& target) {
         : work.top;
     target.right = target.left + width;
     target.bottom = target.top + height;
+}
+
+bool WindowWorkArea(HWND window, RECT& workArea) {
+    MONITORINFO monitor_info{sizeof(monitor_info)};
+    if (!GetMonitorInfoW(
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+            &monitor_info)) {
+        return false;
+    }
+    workArea = monitor_info.rcWork;
+    return true;
 }
 
 } // namespace
@@ -130,6 +145,7 @@ bool Win32Window::pollEvents() {
             running_ = false;
         }
     }
+    updateEdgeAutoHide();
     return running_;
 }
 
@@ -164,6 +180,7 @@ void Win32Window::setMode(WindowMode mode, WindowAnchor anchor) {
         return;
     }
 
+    clearEdgeDock(true);
     RECT current{};
     GetWindowRect(window_, &current);
     if (mode_ == WindowMode::Home) {
@@ -226,6 +243,181 @@ void Win32Window::requestClose() {
     PostMessageW(window_, WM_CLOSE, 0, 0);
 }
 
+void Win32Window::updateEdgeAutoHide() {
+    if (window_ == nullptr || mode_ != WindowMode::Desktop ||
+        edge_dock_ == EdgeDock::None || in_size_move_ ||
+        IsIconic(window_) || IsZoomed(window_)) {
+        return;
+    }
+
+    POINT cursor{};
+    RECT window_rect{};
+    if (!GetCursorPos(&cursor) || !GetWindowRect(window_, &window_rect)) {
+        return;
+    }
+    const bool cursor_inside = PtInRect(&window_rect, cursor) != FALSE;
+    if (edge_dock_collapsed_) {
+        if (cursor_inside) {
+            expandEdgeDock();
+        }
+        return;
+    }
+
+    if (!cursor_inside &&
+        GetTickCount64() - edge_expanded_at_ >=
+            kEdgeCollapseDelayMs) {
+        collapseEdgeDock();
+    }
+}
+
+void Win32Window::snapToEdgeIfNeeded() {
+    if (window_ == nullptr || mode_ != WindowMode::Desktop ||
+        IsIconic(window_) || IsZoomed(window_)) {
+        return;
+    }
+
+    RECT window_rect{};
+    RECT work{};
+    if (!GetWindowRect(window_, &window_rect) ||
+        !WindowWorkArea(window_, work)) {
+        return;
+    }
+
+    const int left_distance =
+        std::abs(window_rect.left - work.left);
+    const int top_distance =
+        std::abs(window_rect.top - work.top);
+    const int right_distance =
+        std::abs(window_rect.right - work.right);
+    const int bottom_distance =
+        std::abs(window_rect.bottom - work.bottom);
+
+    EdgeDock nearest = EdgeDock::Left;
+    int nearest_distance = left_distance;
+    if (top_distance < nearest_distance) {
+        nearest = EdgeDock::Top;
+        nearest_distance = top_distance;
+    }
+    if (right_distance < nearest_distance) {
+        nearest = EdgeDock::Right;
+        nearest_distance = right_distance;
+    }
+    if (bottom_distance < nearest_distance) {
+        nearest = EdgeDock::Bottom;
+        nearest_distance = bottom_distance;
+    }
+    if (nearest_distance > kEdgeSnapDistance) {
+        clearEdgeDock(false);
+        return;
+    }
+
+    const int width = window_rect.right - window_rect.left;
+    const int height = window_rect.bottom - window_rect.top;
+    edge_expanded_rect_ = window_rect;
+    switch (nearest) {
+    case EdgeDock::Left:
+        edge_expanded_rect_.left = work.left;
+        edge_expanded_rect_.top = std::clamp(
+            window_rect.top, work.top, work.bottom - height);
+        break;
+    case EdgeDock::Top:
+        edge_expanded_rect_.left = std::clamp(
+            window_rect.left, work.left, work.right - width);
+        edge_expanded_rect_.top = work.top;
+        break;
+    case EdgeDock::Right:
+        edge_expanded_rect_.left = work.right - width;
+        edge_expanded_rect_.top = std::clamp(
+            window_rect.top, work.top, work.bottom - height);
+        break;
+    case EdgeDock::Bottom:
+        edge_expanded_rect_.left = std::clamp(
+            window_rect.left, work.left, work.right - width);
+        edge_expanded_rect_.top = work.bottom - height;
+        break;
+    default:
+        return;
+    }
+    edge_expanded_rect_.right = edge_expanded_rect_.left + width;
+    edge_expanded_rect_.bottom = edge_expanded_rect_.top + height;
+    edge_dock_ = nearest;
+    edge_dock_collapsed_ = false;
+
+    SetWindowPos(
+        window_, nullptr,
+        edge_expanded_rect_.left, edge_expanded_rect_.top,
+        width, height,
+        SWP_NOZORDER | SWP_NOACTIVATE);
+    collapseEdgeDock();
+}
+
+void Win32Window::collapseEdgeDock() {
+    if (window_ == nullptr || edge_dock_ == EdgeDock::None ||
+        edge_dock_collapsed_) {
+        return;
+    }
+
+    RECT work{};
+    if (!WindowWorkArea(window_, work)) {
+        return;
+    }
+    const int width =
+        edge_expanded_rect_.right - edge_expanded_rect_.left;
+    const int height =
+        edge_expanded_rect_.bottom - edge_expanded_rect_.top;
+    int left = edge_expanded_rect_.left;
+    int top = edge_expanded_rect_.top;
+    switch (edge_dock_) {
+    case EdgeDock::Left:
+        left = work.left - width + kEdgeRevealSize;
+        break;
+    case EdgeDock::Top:
+        top = work.top - height + kEdgeRevealSize;
+        break;
+    case EdgeDock::Right:
+        left = work.right - kEdgeRevealSize;
+        break;
+    case EdgeDock::Bottom:
+        top = work.bottom - kEdgeRevealSize;
+        break;
+    default:
+        return;
+    }
+    SetWindowPos(
+        window_, nullptr, left, top, 0, 0,
+        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    edge_dock_collapsed_ = true;
+}
+
+void Win32Window::expandEdgeDock() {
+    if (window_ == nullptr || edge_dock_ == EdgeDock::None ||
+        !edge_dock_collapsed_) {
+        return;
+    }
+    SetWindowPos(
+        window_, nullptr,
+        edge_expanded_rect_.left, edge_expanded_rect_.top,
+        0, 0,
+        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    edge_dock_collapsed_ = false;
+    edge_expanded_at_ = GetTickCount64();
+}
+
+void Win32Window::clearEdgeDock(bool restoreWindow) {
+    if (window_ != nullptr && restoreWindow &&
+        edge_dock_ != EdgeDock::None &&
+        edge_dock_collapsed_) {
+        SetWindowPos(
+            window_, nullptr,
+            edge_expanded_rect_.left, edge_expanded_rect_.top,
+            0, 0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    edge_dock_ = EdgeDock::None;
+    edge_dock_collapsed_ = false;
+    edge_expanded_at_ = 0;
+}
+
 LRESULT CALLBACK Win32Window::StaticWindowProc(
     HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     Win32Window* self = reinterpret_cast<Win32Window*>(
@@ -248,6 +440,14 @@ LRESULT Win32Window::windowProc(UINT message, WPARAM wParam, LPARAM lParam) {
     }
 
     switch (message) {
+    case WM_ENTERSIZEMOVE:
+        in_size_move_ = true;
+        clearEdgeDock(true);
+        return 0;
+    case WM_EXITSIZEMOVE:
+        in_size_move_ = false;
+        snapToEdgeIfNeeded();
+        return 0;
     case WM_NCCALCSIZE:
         if (wParam == TRUE) return 0;
         break;
@@ -313,6 +513,9 @@ LRESULT Win32Window::windowProc(UINT message, WPARAM wParam, LPARAM lParam) {
 }
 
 LRESULT Win32Window::hitTest(LPARAM lParam) const {
+    if (edge_dock_collapsed_) {
+        return HTCLIENT;
+    }
     POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
     ScreenToClient(window_, &cursor);
     RECT client{};

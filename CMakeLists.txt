@@ -4,8 +4,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # 设置编译输出目录
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_SOURCE_DIR}/out/bin)
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_SOURCE_DIR}/out/bin)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_SOURCE_DIR}/out/bin/debug)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_SOURCE_DIR}/out/bin/release)
 
 # 核心业务代码 (双端共用)
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
@@ -78,6 +78,15 @@ add_executable(FocusToDo
     ${CORE_HEADERS}
     ${IMGUI_SOURCES}
 
+)
+
+add_custom_command(
+    TARGET FocusToDo POST_BUILD
+    COMMAND ${CMAKE_COMMAND}
+        "-DSOURCE=${CMAKE_SOURCE_DIR}/data/preload_zh_characters.txt"
+        "-DDESTINATION=$<TARGET_FILE_DIR:FocusToDo>/data/preload_zh_characters.txt"
+        -P "${CMAKE_SOURCE_DIR}/cmake/ensure_preload_characters.cmake"
+    VERBATIM
 )
 
 # 部分中文 MSVC 环境下 Ninja 无法正确解析 /showIncludes 输出。

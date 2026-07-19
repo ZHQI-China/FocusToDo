@@ -1,0 +1,5 @@
+get_filename_component(destination_directory "${DESTINATION}" DIRECTORY)
+file(MAKE_DIRECTORY "${destination_directory}")
+if(NOT EXISTS "${DESTINATION}")
+    configure_file("${SOURCE}" "${DESTINATION}" COPYONLY)
+endif()

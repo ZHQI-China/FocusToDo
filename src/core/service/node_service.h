@@ -24,6 +24,9 @@ public:
         const std::string& relativeSiblingId = {},
         bool insertAfterSibling = false);
     bool cycleTaskStatus(const std::string& id);
+    bool startTimer(const std::string& id, Timestamp now = 0);
+    bool pauseTimer(const std::string& id, Timestamp now = 0);
+    bool finishTimer(const std::string& id, Timestamp now = 0);
     bool removeNode(const std::string& id);
 
     Node* find(const std::string& id);
@@ -33,7 +36,12 @@ public:
     bool supportsStatus(const Node& node) const;
     bool isDerivedStatus(const Node& node) const;
     float completionRatio(const Node& node) const;
+    Timestamp elapsedMilliseconds(
+        const Node& node, Timestamp now = 0) const;
+    std::vector<ProjectTimeStats> projectTimeStats(
+        Timestamp now = 0) const;
     ProjectStats projectStats(const std::string& projectId) const;
+    static Timestamp currentTimestamp();
 
     int projectCount() const;
     int openTaskCount() const;

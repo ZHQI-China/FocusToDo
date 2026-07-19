@@ -2,6 +2,7 @@
 
 #include "app/version_info.h"
 #include "imgui.h"
+#include "implot.h"
 #include "service/timeline_service.h"
 
 #include <algorithm>
@@ -77,6 +78,22 @@ ImU32 TagTextColor(const ImVec4& background) {
     return luminance > 0.62f
         ? IM_COL32(24, 28, 38, 255)
         : IM_COL32(255, 255, 255, 255);
+}
+
+std::string FormatTrackedTime(Timestamp milliseconds) {
+    const Timestamp total_seconds =
+        std::max<Timestamp>(0, milliseconds) / 1000;
+    const Timestamp hours = total_seconds / 3600;
+    const Timestamp minutes = (total_seconds / 60) % 60;
+    const Timestamp seconds = total_seconds % 60;
+    std::array<char, 48> buffer{};
+    std::snprintf(
+        buffer.data(), buffer.size(),
+        "[%02lld::%02lld::%02lld]",
+        static_cast<long long>(hours),
+        static_cast<long long>(minutes),
+        static_cast<long long>(seconds));
+    return buffer.data();
 }
 
 enum class TitleIcon {
@@ -693,8 +710,52 @@ void UiRoot::renderHome(
 
     ImGui::SameLine();
     ImGui::BeginChild("AttentionCard", ImVec2(0.0f, 0.0f), true);
-    ImGui::TextUnformatted("进行中的项目与复杂任务");
+    ImGui::TextUnformatted("项目耗时统计");
     ImGui::Separator();
+    const Timestamp now = NodeService::currentTimestamp();
+    std::vector<std::string> project_time_labels;
+    std::vector<double> project_time_values;
+    for (const ProjectTimeStats& stats :
+         nodeService.projectTimeStats(now)) {
+        if (stats.trackedMilliseconds <= 0) {
+            continue;
+        }
+        project_time_labels.push_back(
+            stats.title + "  " +
+            FormatTrackedTime(stats.trackedMilliseconds) +
+            "###" + stats.projectId);
+        project_time_values.push_back(
+            static_cast<double>(stats.trackedMilliseconds));
+    }
+    if (project_time_values.empty()) {
+        ImGui::TextDisabled("暂无项目计时数据");
+    } else {
+        std::vector<const char*> labels;
+        labels.reserve(project_time_labels.size());
+        for (const std::string& label : project_time_labels) {
+            labels.push_back(label.c_str());
+        }
+        if (ImPlot::BeginPlot(
+                "##ProjectTimePie", ImVec2(-1.0f, 250.0f),
+                ImPlotFlags_Equal |
+                    ImPlotFlags_NoMouseText |
+                    ImPlotFlags_NoMenus |
+                    ImPlotFlags_NoBoxSelect)) {
+            ImPlot::SetupAxes(
+                nullptr, nullptr,
+                ImPlotAxisFlags_NoDecorations,
+                ImPlotAxisFlags_NoDecorations);
+            ImPlot::SetupAxesLimits(0, 1, 0, 1);
+            ImPlot::PlotPieChart(
+                labels.data(), project_time_values.data(),
+                static_cast<int>(project_time_values.size()),
+                0.5, 0.5, 0.42, nullptr, 90,
+                ImPlotPieChartFlags_Normalize);
+            ImPlot::EndPlot();
+        }
+    }
+    ImGui::Spacing();
+    ImGui::TextDisabled("进行中的项目与复杂任务");
     for (const Node& node : nodeService.nodes()) {
         if (nodeService.isDerivedStatus(node) && node.status == TaskStatus::Doing) {
             ImGui::BulletText("%s", node.title.c_str());
@@ -1054,6 +1115,10 @@ void UiRoot::renderSettings(
                 actions.settingsChanged = true;
             }
             if (ImGui::Checkbox(
+                    "显示任务计时", &state.showTaskTimers)) {
+                actions.settingsChanged = true;
+            }
+            if (ImGui::Checkbox(
                     "显示版本信息", &state.showVersionInfo)) {
                 actions.settingsChanged = true;
             }
@@ -1353,6 +1418,17 @@ void UiRoot::renderNodeTree(
         if (!editing_node) {
             const float text_height = ImGui::CalcTextSize(label.c_str()).y;
             const float text_y = item_min.y + (row_height - text_height) * 0.5f;
+            const bool timer_visible =
+                state.showTaskTimers &&
+                (node->trackedMilliseconds > 0 ||
+                 node->timerStartedAt > 0);
+            const std::string timer_text = timer_visible
+                ? FormatTrackedTime(
+                    nodeService.elapsedMilliseconds(*node))
+                : std::string{};
+            const float timer_width = timer_visible
+                ? ImGui::CalcTextSize(timer_text.c_str()).x
+                : 0.0f;
             const float tag_font_size =
                 std::max(10.0f, ImGui::GetFontSize() * 0.72f);
             constexpr float tag_padding_x = 6.0f;
@@ -1380,8 +1456,15 @@ void UiRoot::renderNodeTree(
                 }
                 visible_tag_width += pill_width(tag);
             }
-            const float max_tag_width = item_width * 0.55f;
-            while (visible_tags.size() > 1 &&
+            const float max_tag_width = timer_visible
+                ? std::max(
+                    0.0f,
+                    item_width - timer_width -
+                        std::max(64.0f, item_width * 0.24f) - 20.0f)
+                : item_width * 0.55f;
+            const std::size_t minimum_visible_tags =
+                timer_visible ? 0u : 1u;
+            while (visible_tags.size() > minimum_visible_tags &&
                    visible_tag_width > max_tag_width) {
                 visible_tag_width -=
                     pill_width(visible_tags.front()) + tag_spacing;
@@ -1396,15 +1479,46 @@ void UiRoot::renderNodeTree(
                     ? item_max.x
                     : std::max(
                         item_min.x, item_max.x - tag_width - 7.0f));
+            const float label_width =
+                ImGui::CalcTextSize(label.c_str()).x;
+            const float content_right =
+                std::max(item_min.x, tag_x - 7.0f);
+            const float timer_x = timer_visible
+                ? std::max(
+                    item_min.x,
+                    std::min(
+                        item_min.x + label_width + 8.0f,
+                        content_right - timer_width))
+                : content_right;
+            const float label_clip_right = timer_visible
+                ? std::max(item_min.x, timer_x - 5.0f)
+                : content_right;
             ImDrawList* row_draw_list = ImGui::GetWindowDrawList();
             row_draw_list->PushClipRect(
                 item_min,
-                ImVec2(std::max(item_min.x, tag_x - 7.0f), item_max.y),
+                ImVec2(label_clip_right, item_max.y),
                 true);
             row_draw_list->AddText(
                 ImVec2(item_min.x, text_y), ImGui::GetColorU32(ImGuiCol_Text),
                 label.c_str());
             row_draw_list->PopClipRect();
+            if (timer_visible) {
+                row_draw_list->PushClipRect(
+                    ImVec2(item_min.x, item_min.y),
+                    ImVec2(content_right, item_max.y),
+                    true);
+                row_draw_list->AddText(
+                    ImVec2(timer_x, text_y),
+                    node->timerStartedAt > 0
+                        ? ImGui::GetColorU32(kAccent)
+                        : (node->status == TaskStatus::Done
+                            ? ImGui::GetColorU32(
+                                kCompletedStatusColor)
+                            : ImGui::GetColorU32(
+                                ImGuiCol_TextDisabled)),
+                    timer_text.c_str());
+                row_draw_list->PopClipRect();
+            }
             if (!visible_tags.empty()) {
                 const float pill_height = tag_font_size + 4.0f;
                 const float pill_y =
@@ -1435,9 +1549,11 @@ void UiRoot::renderNodeTree(
                     ImVec2(item_min.x, line_y),
                     ImVec2(std::min(
                         item_min.x + text_width,
-                        (editing_tag || !visible_tags.empty())
-                            ? tag_x - 7.0f
-                            : item_max.x),
+                        timer_visible
+                            ? label_clip_right
+                            : ((editing_tag || !visible_tags.empty())
+                                ? tag_x - 7.0f
+                                : item_max.x)),
                         line_y),
                     ImGui::GetColorU32(kCompletedStatusColor), 2.6f);
             }
@@ -1527,6 +1643,34 @@ void UiRoot::renderNodeTree(
                 ImGui::GetStateStorage()->SetBool(
                     ImGui::GetID("##NodeOpen"), true);
             }
+            const bool timer_running = node->timerStartedAt > 0;
+            const bool has_tracked_time =
+                timer_running || node->trackedMilliseconds > 0;
+            if (timer_running) {
+                if (ImGui::MenuItem("暂停计时")) {
+                    actions.dataChanged |=
+                        nodeService.pauseTimer(node->id);
+                }
+            } else if (ImGui::MenuItem(
+                           has_tracked_time
+                               ? "继续计时"
+                               : "开始计时")) {
+                actions.dataChanged |=
+                    nodeService.startTimer(node->id);
+            }
+            if (has_tracked_time) {
+                const bool completes_task =
+                    nodeService.supportsStatus(*node) &&
+                    !nodeService.isDerivedStatus(*node);
+                if (ImGui::MenuItem(
+                        completes_task
+                            ? "结束计时并完成任务"
+                            : "结束计时")) {
+                    actions.dataChanged |=
+                        nodeService.finishTimer(node->id);
+                }
+            }
+            ImGui::Separator();
             if (ImGui::BeginMenu("标签")) {
                 std::vector<std::string> available_tags;
                 for (const Node& candidate : nodeService.nodes()) {

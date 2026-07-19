@@ -22,7 +22,8 @@ foreach(CPP_FILE IN LISTS TEST_SOURCES)
 
     if(CPP_FILE_NAME STREQUAL "test03-settings")
         target_sources(${CPP_FILE_NAME} PRIVATE
-            ${CMAKE_SOURCE_DIR}/src/core/storage/json_repository.cpp)
+            ${CMAKE_SOURCE_DIR}/src/core/storage/json_repository.cpp
+            ${CMAKE_SOURCE_DIR}/src/core/storage/font_character_repository.cpp)
     endif()
 
     if(WIN32)

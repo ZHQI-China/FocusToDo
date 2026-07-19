@@ -31,11 +31,19 @@ struct Node {
     Timestamp createdAt = 0;
     Timestamp updatedAt = 0;
     Timestamp completedAt = 0;
+    Timestamp trackedMilliseconds = 0;
+    Timestamp timerStartedAt = 0;
 };
 
 struct ProjectStats {
     int done = 0;
     int total = 0;
+};
+
+struct ProjectTimeStats {
+    std::string projectId;
+    std::string title;
+    Timestamp trackedMilliseconds = 0;
 };
 
 } // namespace focustodo

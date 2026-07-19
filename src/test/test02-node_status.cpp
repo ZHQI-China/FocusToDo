@@ -107,6 +107,33 @@ int main() {
     assert(service.find(inbox_id)->tags.front() == "#inbox");
     assert(service.find(project_id)->status == TaskStatus::Done);
 
+    const Timestamp timer_base =
+        NodeService::currentTimestamp() + 1000;
+    assert(service.startTimer(first_id, timer_base));
+    assert(!service.startTimer(first_id, timer_base + 1));
+    assert(service.find(first_id)->status == TaskStatus::Todo);
+    assert(
+        service.elapsedMilliseconds(
+            *service.find(first_id), timer_base + 2500) == 2500);
+    assert(service.pauseTimer(first_id, timer_base + 2500));
+    assert(!service.pauseTimer(first_id, timer_base + 2501));
+    assert(service.find(first_id)->trackedMilliseconds == 2500);
+    assert(service.find(first_id)->timerStartedAt == 0);
+    assert(service.startTimer(first_id, timer_base + 4000));
+    assert(service.finishTimer(first_id, timer_base + 7000));
+    assert(service.find(first_id)->status == TaskStatus::Done);
+    assert(service.find(first_id)->trackedMilliseconds == 5500);
+    assert(service.find(first_id)->timerStartedAt == 0);
+    const std::vector<ProjectTimeStats> time_stats =
+        service.projectTimeStats(timer_base + 7000);
+    const auto project_time = std::find_if(
+        time_stats.begin(), time_stats.end(),
+        [&](const ProjectTimeStats& stats) {
+            return stats.projectId == project_id;
+        });
+    assert(project_time != time_stats.end());
+    assert(project_time->trackedMilliseconds == 5500);
+
     const std::vector<TimelineEvent> events =
         TimelineService::buildEvents(service.nodes());
     assert(std::any_of(
