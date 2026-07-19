@@ -306,6 +306,7 @@ int Application::run() {
         }
     }
 
+    node_service.pauseAllTimers();
     repository.save(node_service.nodes());
     repository.saveSettings(state);
     renderer.shutdownImGuiBackend();

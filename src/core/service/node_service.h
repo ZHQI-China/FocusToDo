@@ -26,7 +26,9 @@ public:
     bool cycleTaskStatus(const std::string& id);
     bool startTimer(const std::string& id, Timestamp now = 0);
     bool pauseTimer(const std::string& id, Timestamp now = 0);
+    bool pauseAllTimers(Timestamp now = 0);
     bool finishTimer(const std::string& id, Timestamp now = 0);
+    bool clearTimer(const std::string& id, Timestamp now = 0);
     bool removeNode(const std::string& id);
 
     Node* find(const std::string& id);

@@ -42,7 +42,6 @@ private:
         const std::string& parentId);
     bool nodeMatchesFilter(const Node& node, const NodeService& service, const std::string& filter) const;
 
-    std::array<char, 256> quick_add_buffer_{};
     std::array<char, 160> search_buffer_{};
     std::array<char, 96> custom_tag_buffer_{};
     std::array<char, 256> edit_node_buffer_{};
@@ -53,7 +52,9 @@ private:
     bool edit_tag_focus_requested_ = false;
     std::string edit_node_id_;
     std::string edit_tag_node_id_;
-    std::string pending_add_child_parent_id_;
+    bool pending_add_node_ = false;
+    std::string pending_add_parent_id_;
+    std::string expand_node_id_after_add_;
     std::string pending_delete_node_id_;
     std::vector<NodeHistoryEntry> undo_history_;
     std::vector<NodeHistoryEntry> redo_history_;

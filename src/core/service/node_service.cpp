@@ -271,6 +271,22 @@ bool NodeService::pauseTimer(
     return true;
 }
 
+bool NodeService::pauseAllTimers(Timestamp now) {
+    const Timestamp timestamp = ResolveTimestamp(now);
+    bool paused = false;
+    for (Node& node : nodes_) {
+        if (node.timerStartedAt <= 0) {
+            continue;
+        }
+        node.trackedMilliseconds +=
+            std::max<Timestamp>(0, timestamp - node.timerStartedAt);
+        node.timerStartedAt = 0;
+        MarkUpdated(node, timestamp);
+        paused = true;
+    }
+    return paused;
+}
+
 bool NodeService::finishTimer(
     const std::string& id, Timestamp now) {
     Node* node = find(id);
@@ -296,6 +312,20 @@ bool NodeService::finishTimer(
         MarkUpdated(*node, timestamp);
     }
     refreshDerivedStatuses();
+    return true;
+}
+
+bool NodeService::clearTimer(
+    const std::string& id, Timestamp now) {
+    Node* node = find(id);
+    if (node == nullptr ||
+        (node->timerStartedAt <= 0 &&
+         node->trackedMilliseconds <= 0)) {
+        return false;
+    }
+    node->timerStartedAt = 0;
+    node->trackedMilliseconds = 0;
+    MarkUpdated(*node, ResolveTimestamp(now));
     return true;
 }
 

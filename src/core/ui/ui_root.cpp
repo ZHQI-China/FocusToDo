@@ -453,6 +453,13 @@ UiActions UiRoot::render(AppState& state, NodeService& nodeService) {
     } else if (node_shortcuts_enabled && io.KeyCtrl &&
                ImGui::IsKeyPressed(ImGuiKey_Y, false)) {
         actions.dataChanged |= redoNodeOperation(state, nodeService);
+    } else if (node_shortcuts_enabled && io.KeyCtrl &&
+               ImGui::IsKeyPressed(ImGuiKey_N, false)) {
+        pending_add_node_ = true;
+        pending_add_parent_id_ =
+            nodeService.find(state.selectedNodeId) != nullptr
+            ? state.selectedNodeId
+            : std::string{};
     } else if (node_shortcuts_enabled &&
                ImGui::IsKeyPressed(ImGuiKey_Delete, false) &&
                nodeService.find(state.selectedNodeId) != nullptr) {
@@ -507,10 +514,16 @@ UiActions UiRoot::render(AppState& state, NodeService& nodeService) {
         }
         pending_delete_node_id_.clear();
     }
-    if (!pending_add_child_parent_id_.empty()) {
-        if (nodeService.find(pending_add_child_parent_id_) != nullptr) {
+    if (pending_add_node_) {
+        const bool valid_parent =
+            pending_add_parent_id_.empty() ||
+            nodeService.find(pending_add_parent_id_) != nullptr;
+        if (valid_parent) {
+            NodeHistoryEntry history;
+            history.beforeNodes = nodeService.nodes();
+            history.beforeSelectedNodeId = state.selectedNodeId;
             Node& child = nodeService.addNode(
-                "新任务", NodeType::Task, pending_add_child_parent_id_);
+                "新任务", NodeType::Task, pending_add_parent_id_);
             edit_tag_node_id_.clear();
             edit_node_id_ = child.id;
             state.selectedNodeId = child.id;
@@ -518,9 +531,14 @@ UiActions UiRoot::render(AppState& state, NodeService& nodeService) {
                 edit_node_buffer_.data(), edit_node_buffer_.size(),
                 "%s", child.title.c_str());
             edit_node_focus_requested_ = true;
+            expand_node_id_after_add_ = pending_add_parent_id_;
+            history.afterNodes = nodeService.nodes();
+            history.afterSelectedNodeId = state.selectedNodeId;
+            pushNodeHistory(std::move(history));
             actions.dataChanged = true;
         }
-        pending_add_child_parent_id_.clear();
+        pending_add_node_ = false;
+        pending_add_parent_id_.clear();
     }
     renderSettings(state, nodeService, actions);
     if (minimal_desktop &&
@@ -1013,37 +1031,39 @@ void UiRoot::renderDesktop(
         ImGui::Dummy(ImVec2(0.0f, 30.0f));
         ImGui::BeginChild("DesktopTreeMinimal", ImVec2(-10.0f, 0.0f), false);
         renderNodeTree(state, nodeService, actions, "");
+        if (ImGui::BeginPopupContextWindow(
+                "##DesktopRootContext",
+                ImGuiPopupFlags_MouseButtonRight |
+                    ImGuiPopupFlags_NoOpenOverItems)) {
+            if (ImGui::MenuItem("添加根节点")) {
+                pending_add_node_ = true;
+                pending_add_parent_id_.clear();
+            }
+            ImGui::EndPopup();
+        }
         ImGui::EndChild();
         ImGui::EndChild();
         ImGui::PopStyleColor();
         return;
     }
 
-    ImGui::BeginChild("DesktopTree", ImVec2(0.0f, -104.0f), false);
+    ImGui::BeginChild("DesktopTree", ImVec2(0.0f, -48.0f), false);
     renderNodeTree(state, nodeService, actions, "");
+    if (ImGui::BeginPopupContextWindow(
+            "##DesktopRootContext",
+            ImGuiPopupFlags_MouseButtonRight |
+                ImGuiPopupFlags_NoOpenOverItems)) {
+        if (ImGui::MenuItem("添加根节点")) {
+            pending_add_node_ = true;
+            pending_add_parent_id_.clear();
+        }
+        ImGui::EndPopup();
+    }
     ImGui::EndChild();
     ImGui::Separator();
-    ImGui::TextDisabled("未完成 %d", nodeService.openTaskCount());
-    ImGui::SetNextItemWidth(-72.0f);
-    const bool quick_add_submitted = ImGui::InputTextWithHint(
-        "##DesktopQuick", state.selectedNodeId.empty()
-            ? "添加任务 OvO"
-            : "添加到项目 :-）",
-        quick_add_buffer_.data(), quick_add_buffer_.size(),
-        ImGuiInputTextFlags_EnterReturnsTrue);
-    ImGui::SameLine();
-    const bool quick_add_clicked = ImGui::Button("添加");
-    if ((quick_add_submitted || quick_add_clicked) &&
-        quick_add_buffer_[0] != '\0') {
-        if (state.selectedNodeId.empty()) {
-            nodeService.addInboxTask(quick_add_buffer_.data());
-        } else {
-            nodeService.addNode(
-                quick_add_buffer_.data(), NodeType::Task, state.selectedNodeId);
-        }
-        quick_add_buffer_[0] = '\0';
-        actions.dataChanged = true;
-    }
+    ImGui::TextDisabled(
+        "未完成 %d    已完成 %d",
+        nodeService.openTaskCount(), nodeService.doneTaskCount());
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
@@ -1263,6 +1283,11 @@ void UiRoot::renderNodeTree(
         const bool has_children = !descendants.empty();
         const ImGuiID open_id = ImGui::GetID("##NodeOpen");
         bool open = ImGui::GetStateStorage()->GetBool(open_id, true);
+        if (expand_node_id_after_add_ == node->id) {
+            open = true;
+            ImGui::GetStateStorage()->SetBool(open_id, true);
+            expand_node_id_after_add_.clear();
+        }
         if (has_children) {
             if (DrawExpandButton(open)) {
                 open = !open;
@@ -1639,7 +1664,8 @@ void UiRoot::renderNodeTree(
             } else if (ImGui::BeginPopupContextItem("##NodeContext")) {
             if (state.windowMode == WindowMode::Desktop &&
                 ImGui::MenuItem("添加子任务")) {
-                pending_add_child_parent_id_ = node->id;
+                pending_add_node_ = true;
+                pending_add_parent_id_ = node->id;
                 ImGui::GetStateStorage()->SetBool(
                     ImGui::GetID("##NodeOpen"), true);
             }
@@ -1668,6 +1694,10 @@ void UiRoot::renderNodeTree(
                             : "结束计时")) {
                     actions.dataChanged |=
                         nodeService.finishTimer(node->id);
+                }
+                if (ImGui::MenuItem("清除计时")) {
+                    actions.dataChanged |=
+                        nodeService.clearTimer(node->id);
                 }
             }
             ImGui::Separator();
