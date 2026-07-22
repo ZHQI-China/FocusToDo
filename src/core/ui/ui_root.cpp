@@ -49,6 +49,10 @@ bool IsInternalTag(const std::string& tag) {
     return tag == "#project" || tag == "#inbox";
 }
 
+bool IsProtectedTag(const std::string& tag) {
+    return IsInternalTag(tag) || tag == "#归档";
+}
+
 std::string NormalizeCustomTag(const char* value) {
     std::string tag = value != nullptr ? value : "";
     const std::size_t first = tag.find_first_not_of(" \t\r\n");
@@ -56,7 +60,7 @@ std::string NormalizeCustomTag(const char* value) {
     const std::size_t last = tag.find_last_not_of(" \t\r\n");
     tag = tag.substr(first, last - first + 1);
     if (tag.front() != '#') tag.insert(tag.begin(), '#');
-    return IsInternalTag(tag) ? std::string{} : tag;
+    return IsProtectedTag(tag) ? std::string{} : tag;
 }
 
 std::string TagDisplayName(const std::string& tag) {
@@ -569,6 +573,35 @@ UiActions UiRoot::render(AppState& state, NodeService& nodeService) {
             actions.dataChanged = true;
         }
         pending_delete_node_id_.clear();
+    }
+    if (!pending_archive_node_id_.empty()) {
+        NodeHistoryEntry history;
+        history.beforeNodes = nodeService.nodes();
+        history.beforeSelectedNodeId = state.selectedNodeId;
+        const bool archived =
+            nodeService.archiveNode(pending_archive_node_id_);
+        if (archived) {
+            state.selectedNodeId.clear();
+            history.afterNodes = nodeService.nodes();
+            history.afterSelectedNodeId = state.selectedNodeId;
+            pushNodeHistory(std::move(history));
+            actions.dataChanged = true;
+        }
+        pending_archive_node_id_.clear();
+    }
+    if (!pending_unarchive_node_id_.empty()) {
+        NodeHistoryEntry history;
+        history.beforeNodes = nodeService.nodes();
+        history.beforeSelectedNodeId = state.selectedNodeId;
+        const bool unarchived =
+            nodeService.unarchiveNode(pending_unarchive_node_id_);
+        if (unarchived) {
+            history.afterNodes = nodeService.nodes();
+            history.afterSelectedNodeId = state.selectedNodeId;
+            pushNodeHistory(std::move(history));
+            actions.dataChanged = true;
+        }
+        pending_unarchive_node_id_.clear();
     }
     if (pending_add_node_) {
         const bool valid_parent =
@@ -1146,9 +1179,72 @@ void UiRoot::renderTimelineArchive(
                     current_tree_point.x + 8.0f,
                     current_tree_point.y -
                         ImGui::GetTextLineHeight() * 0.5f));
-                if (ImGui::Selectable(
-                        event.title.c_str(), false,
-                        ImGuiSelectableFlags_AllowDoubleClick)) {
+                const ImVec2 timeline_title_size(
+                    ImGui::GetContentRegionAvail().x,
+                    ImGui::GetTextLineHeightWithSpacing());
+                const bool timeline_title_clicked = ImGui::Selectable(
+                    "##TimelineNode", false,
+                    ImGuiSelectableFlags_AllowDoubleClick,
+                    timeline_title_size);
+                const ImVec2 timeline_title_min =
+                    ImGui::GetItemRectMin();
+                const ImVec2 timeline_title_max =
+                    ImGui::GetItemRectMax();
+                const float timeline_title_y =
+                    timeline_title_min.y +
+                    (timeline_title_max.y - timeline_title_min.y -
+                     ImGui::GetTextLineHeight()) * 0.5f;
+                float timeline_title_clip_right =
+                    timeline_title_max.x;
+                if (node->archived) {
+                    constexpr char archived_tag[] = "#归档";
+                    constexpr char archived_label[] = "归档";
+                    const float tag_font_size = std::max(
+                        10.0f, ImGui::GetFontSize() * 0.72f);
+                    constexpr float tag_padding_x = 6.0f;
+                    const float pill_height = tag_font_size + 4.0f;
+                    const float pill_width =
+                        ImGui::GetFont()->CalcTextSizeA(
+                            tag_font_size, 100000.0f, 0.0f,
+                            archived_label).x +
+                        tag_padding_x * 2.0f;
+                    const float pill_x = std::max(
+                        timeline_title_min.x,
+                        timeline_title_max.x - pill_width - 3.0f);
+                    const float pill_y =
+                        timeline_title_min.y +
+                        (timeline_title_max.y - timeline_title_min.y -
+                         pill_height) * 0.5f;
+                    const ImVec4 tag_color =
+                        ResolveTagColor(state, archived_tag);
+                    timeline_draw_list->AddRectFilled(
+                        ImVec2(pill_x, pill_y),
+                        ImVec2(
+                            pill_x + pill_width,
+                            pill_y + pill_height),
+                        ImGui::GetColorU32(tag_color),
+                        pill_height * 0.42f);
+                    timeline_draw_list->AddText(
+                        ImGui::GetFont(), tag_font_size,
+                        ImVec2(
+                            pill_x + tag_padding_x,
+                            pill_y +
+                                (pill_height - tag_font_size) * 0.5f),
+                        TagTextColor(tag_color), archived_label);
+                    timeline_title_clip_right = pill_x - 5.0f;
+                }
+                timeline_draw_list->PushClipRect(
+                    timeline_title_min,
+                    ImVec2(
+                        timeline_title_clip_right,
+                        timeline_title_max.y),
+                    true);
+                timeline_draw_list->AddText(
+                    ImVec2(timeline_title_min.x, timeline_title_y),
+                    ImGui::GetColorU32(ImGuiCol_Text),
+                    event.title.c_str());
+                timeline_draw_list->PopClipRect();
+                if (timeline_title_clicked) {
                     state.selectedNodeId = event.nodeId;
                     state.searchText.clear();
                     search_buffer_.fill('\0');
@@ -1321,7 +1417,7 @@ void UiRoot::renderSettings(
             std::vector<std::string> tags;
             for (const Node& node : nodeService.nodes()) {
                 for (const std::string& tag : node.tags) {
-                    if (IsInternalTag(tag) ||
+                    if (IsProtectedTag(tag) ||
                         std::find(tags.begin(), tags.end(), tag) !=
                             tags.end()) {
                         continue;
@@ -1330,7 +1426,7 @@ void UiRoot::renderSettings(
                 }
             }
             for (const auto& [tag, color] : state.tagColors) {
-                if (!IsInternalTag(tag) &&
+                if (!IsProtectedTag(tag) &&
                     std::find(tags.begin(), tags.end(), tag) ==
                         tags.end()) {
                     tags.push_back(tag);
@@ -1484,6 +1580,9 @@ void UiRoot::renderNodeTree(
     const std::string& parentId) {
     const std::vector<const Node*> children = nodeService.childrenOf(parentId);
     for (const Node* node : children) {
+        if (state.windowMode == WindowMode::Desktop && node->archived) {
+            continue;
+        }
         if (!nodeMatchesFilter(*node, nodeService, state.searchText)) {
             continue;
         }
@@ -1491,7 +1590,12 @@ void UiRoot::renderNodeTree(
         ImGui::PushID(node->id.c_str());
         const float row_height = NodeRowHeight();
         const std::vector<const Node*> descendants = nodeService.childrenOf(node->id);
-        const bool has_children = !descendants.empty();
+        const bool has_children = std::any_of(
+            descendants.begin(), descendants.end(),
+            [&](const Node* child) {
+                return state.windowMode == WindowMode::Home ||
+                    !child->archived;
+            });
         const ImGuiID open_id = ImGui::GetID("##NodeOpen");
         bool open = ImGui::GetStateStorage()->GetBool(open_id, true);
         if (expand_node_id_after_add_ == node->id) {
@@ -1863,7 +1967,7 @@ void UiRoot::renderNodeTree(
                     const bool tag_exists = std::find(
                         node->tags.begin(), node->tags.end(), tag) !=
                         node->tags.end();
-                    if (!tag.empty() && !IsInternalTag(tag) && !tag_exists) {
+                    if (!tag.empty() && !IsProtectedTag(tag) && !tag_exists) {
                         actions.dataChanged |=
                             nodeService.toggleTag(node->id, tag);
                         state.tagColors[tag] = edit_tag_color_;
@@ -1916,7 +2020,7 @@ void UiRoot::renderNodeTree(
                 std::vector<std::string> available_tags;
                 for (const Node& candidate : nodeService.nodes()) {
                     for (const std::string& tag : candidate.tags) {
-                        if (IsInternalTag(tag) || std::find(
+                        if (IsProtectedTag(tag) || std::find(
                                 available_tags.begin(), available_tags.end(), tag) !=
                                 available_tags.end()) {
                             continue;
@@ -1943,6 +2047,20 @@ void UiRoot::renderNodeTree(
                 ImGui::EndMenu();
             }
             ImGui::Separator();
+            if (state.windowMode == WindowMode::Desktop) {
+                const bool can_archive =
+                    nodeService.canArchiveNode(node->id);
+                if (ImGui::MenuItem(
+                        "归档", nullptr, false, can_archive)) {
+                    pending_archive_node_id_ = node->id;
+                }
+                ImGui::Separator();
+            } else if (node->archived) {
+                if (ImGui::MenuItem("取消归档")) {
+                    pending_unarchive_node_id_ = node->id;
+                }
+                ImGui::Separator();
+            }
             if (ImGui::MenuItem("删除节点")) {
                 pending_delete_node_id_ = node->id;
             }

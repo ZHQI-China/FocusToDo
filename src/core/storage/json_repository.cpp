@@ -140,6 +140,7 @@ bool JsonRepository::load(std::vector<Node>& nodes) const {
                 item.value("trackedMilliseconds", Timestamp{0});
             node.timerStartedAt =
                 item.value("timerStartedAt", Timestamp{0});
+            node.archived = item.value("archived", false);
             if (!node.id.empty()) {
                 loaded.push_back(std::move(node));
             }
@@ -170,6 +171,7 @@ bool JsonRepository::save(const std::vector<Node>& nodes) const {
                 {"completedAt", node.completedAt},
                 {"trackedMilliseconds", node.trackedMilliseconds},
                 {"timerStartedAt", node.timerStartedAt},
+                {"archived", node.archived},
             });
         }
 

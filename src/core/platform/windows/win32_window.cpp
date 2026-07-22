@@ -1,12 +1,14 @@
 #ifdef _WIN32
 
 #include "platform/windows/win32_window.h"
+#include "platform/windows/resource.h"
 
 #include "imgui.h"
 #include "imgui_impl_win32.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <shellapi.h>
 #include <windowsx.h>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
@@ -22,6 +24,9 @@ constexpr int kMinimalDragBarBottom = 38;
 constexpr int kEdgeSnapDistance = 24;
 constexpr int kEdgeRevealSize = 12;
 constexpr ULONGLONG kEdgeCollapseDelayMs = 450;
+constexpr UINT kTrayCallbackMessage = WM_APP + 1;
+constexpr UINT kTrayCommandOpenMain = 1;
+constexpr UINT kTrayCommandClose = 2;
 
 RECT AnchoredRect(
     const RECT& current, int targetWidth, int targetHeight,
@@ -93,6 +98,7 @@ Win32Window::Win32Window()
     : instance_(GetModuleHandleW(nullptr)) {}
 
 Win32Window::~Win32Window() {
+    setTrayIconVisible(false);
     if (window_ != nullptr) {
         DestroyWindow(window_);
         window_ = nullptr;
@@ -111,6 +117,10 @@ bool Win32Window::create() {
     window_class.lpfnWndProc = StaticWindowProc;
     window_class.hInstance = instance_;
     window_class.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+    window_class.hIcon = LoadIconW(
+        instance_, MAKEINTRESOURCEW(IDI_FOCUSTODO));
+    window_class.hIconSm = LoadIconW(
+        instance_, MAKEINTRESOURCEW(IDI_FOCUSTODO));
     window_class.lpszClassName = kWindowClassName;
     if (RegisterClassExW(&window_class) == 0) {
         return false;
@@ -212,6 +222,31 @@ void Win32Window::setMode(WindowMode mode, WindowAnchor anchor) {
         target.left, target.top,
         target.right - target.left, target.bottom - target.top,
         position_flags);
+    setTrayIconVisible(mode_ == WindowMode::Desktop);
+}
+
+void Win32Window::setTrayIconVisible(bool visible) {
+    if (window_ == nullptr || visible == tray_icon_visible_) {
+        return;
+    }
+    if (!visible) {
+        Shell_NotifyIconW(NIM_DELETE, &tray_icon_);
+        tray_icon_ = {};
+        tray_icon_visible_ = false;
+        return;
+    }
+
+    tray_icon_ = {};
+    tray_icon_.cbSize = sizeof(tray_icon_);
+    tray_icon_.hWnd = window_;
+    tray_icon_.uID = 1;
+    tray_icon_.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+    tray_icon_.uCallbackMessage = kTrayCallbackMessage;
+    tray_icon_.hIcon = LoadIconW(
+        instance_, MAKEINTRESOURCEW(IDI_FOCUSTODO));
+    wcscpy_s(tray_icon_.szTip, L"FocusToDo");
+    tray_icon_visible_ =
+        Shell_NotifyIconW(NIM_ADD, &tray_icon_) == TRUE;
 }
 
 void Win32Window::setAlwaysOnTop(bool enabled) {
@@ -228,6 +263,12 @@ void Win32Window::setMinimalMode(bool enabled) {
 bool Win32Window::takeMinimalModeExitRequest() {
     const bool requested = minimal_mode_exit_requested_;
     minimal_mode_exit_requested_ = false;
+    return requested;
+}
+
+bool Win32Window::takeOpenMainWindowRequest() {
+    const bool requested = open_main_window_requested_;
+    open_main_window_requested_ = false;
     return requested;
 }
 
@@ -440,6 +481,36 @@ LRESULT Win32Window::windowProc(UINT message, WPARAM wParam, LPARAM lParam) {
     }
 
     switch (message) {
+    case kTrayCallbackMessage:
+        if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
+            POINT cursor{};
+            if (!GetCursorPos(&cursor)) {
+                return 0;
+            }
+            HMENU menu = CreatePopupMenu();
+            if (menu == nullptr) {
+                return 0;
+            }
+            AppendMenuW(menu, MF_STRING, kTrayCommandOpenMain, L"打开主界面");
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, kTrayCommandClose, L"关闭");
+            SetForegroundWindow(window_);
+            const UINT command = TrackPopupMenu(
+                menu,
+                TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+                cursor.x, cursor.y, 0, window_, nullptr);
+            DestroyMenu(menu);
+            if (command == kTrayCommandOpenMain) {
+                open_main_window_requested_ = true;
+                ShowWindow(window_, SW_RESTORE);
+                SetForegroundWindow(window_);
+            } else if (command == kTrayCommandClose) {
+                requestClose();
+            }
+            PostMessageW(window_, WM_NULL, 0, 0);
+            return 0;
+        }
+        break;
     case WM_ENTERSIZEMOVE:
         in_size_move_ = true;
         clearEdgeDock(true);
@@ -504,6 +575,7 @@ LRESULT Win32Window::windowProc(UINT message, WPARAM wParam, LPARAM lParam) {
         window_ = nullptr;
         return 0;
     case WM_DESTROY:
+        setTrayIconVisible(false);
         PostQuitMessage(0);
         return 0;
     default:

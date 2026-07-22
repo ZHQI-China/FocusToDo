@@ -94,6 +94,7 @@ int main() {
     timeline_node.completedAt = 2000;
     timeline_node.trackedMilliseconds = 12345;
     timeline_node.timerStartedAt = 9000;
+    timeline_node.archived = true;
     assert(repository.save({timeline_node}));
 
     std::vector<Node> loaded_nodes;
@@ -104,6 +105,7 @@ int main() {
     assert(loaded_nodes.front().completedAt == 2000);
     assert(loaded_nodes.front().trackedMilliseconds == 12345);
     assert(loaded_nodes.front().timerStartedAt == 9000);
+    assert(loaded_nodes.front().archived);
 
     {
         std::ofstream data(

@@ -236,6 +236,13 @@ int Application::run() {
     window.show();
 
     while (window.pollEvents()) {
+        if (window.takeOpenMainWindowRequest()) {
+            state.windowMode = WindowMode::Home;
+            state.desktopMinimal = false;
+            window.setMinimalMode(false);
+            window.setMode(state.windowMode, state.windowAnchor);
+            repository.saveSettings(state);
+        }
         if (window.takeMinimalModeExitRequest()) {
             state.desktopMinimal = false;
             window.setMinimalMode(false);

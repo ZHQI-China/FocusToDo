@@ -29,6 +29,9 @@ public:
     bool pauseAllTimers(Timestamp now = 0);
     bool finishTimer(const std::string& id, Timestamp now = 0);
     bool clearTimer(const std::string& id, Timestamp now = 0);
+    bool canArchiveNode(const std::string& id) const;
+    bool archiveNode(const std::string& id);
+    bool unarchiveNode(const std::string& id);
     bool removeNode(const std::string& id);
 
     Node* find(const std::string& id);

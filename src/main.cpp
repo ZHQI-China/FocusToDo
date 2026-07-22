@@ -1,6 +1,7 @@
 #include "app/application.h"
 
 #ifdef _WIN32
+#include "platform/windows/resource.h"
 #include <windows.h>
 
 namespace {
@@ -43,7 +44,8 @@ void ShowAlreadyRunningNotice(HINSTANCE instance) {
     window_class.lpfnWndProc = NoticeWindowProc;
     window_class.hInstance = instance;
     window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    window_class.hIcon = LoadIcon(nullptr, IDI_INFORMATION);
+    window_class.hIcon = LoadIconW(
+        instance, MAKEINTRESOURCEW(IDI_FOCUSTODO));
     window_class.hbrBackground =
         reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     window_class.lpszClassName = kNoticeWindowClassName;

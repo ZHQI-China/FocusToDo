@@ -11,6 +11,8 @@ bool HasTag(const Node& node, const char* tag) {
     return std::find(node.tags.begin(), node.tags.end(), tag) != node.tags.end();
 }
 
+constexpr char kArchivedTag[] = "#归档";
+
 Timestamp NowTimestamp() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::system_clock::now().time_since_epoch())
@@ -57,6 +59,13 @@ void NodeService::replace(std::vector<Node> nodes) {
         }
         if (supportsStatus(node) && node.status == TaskStatus::None) {
             node.status = TaskStatus::Todo;
+        }
+        const auto archived_tag = std::find(
+            node.tags.begin(), node.tags.end(), kArchivedTag);
+        if (node.archived && archived_tag == node.tags.end()) {
+            node.tags.push_back(kArchivedTag);
+        } else if (!node.archived && archived_tag != node.tags.end()) {
+            node.tags.erase(archived_tag);
         }
     }
     for (Node& node : nodes_) {
@@ -326,6 +335,53 @@ bool NodeService::clearTimer(
     node->timerStartedAt = 0;
     node->trackedMilliseconds = 0;
     MarkUpdated(*node, ResolveTimestamp(now));
+    return true;
+}
+
+bool NodeService::canArchiveNode(const std::string& id) const {
+    const Node* node = find(id);
+    if (node == nullptr || node->archived) {
+        return false;
+    }
+
+    bool has_subtask = false;
+    for (const Node& child : nodes_) {
+        if (child.parentId != id || !supportsStatus(child)) {
+            continue;
+        }
+        has_subtask = true;
+        if (child.status != TaskStatus::Done) {
+            return false;
+        }
+    }
+    return has_subtask;
+}
+
+bool NodeService::archiveNode(const std::string& id) {
+    if (!canArchiveNode(id)) {
+        return false;
+    }
+    Node* node = find(id);
+    node->archived = true;
+    if (!HasTag(*node, kArchivedTag)) {
+        node->tags.push_back(kArchivedTag);
+    }
+    MarkUpdated(*node);
+    return true;
+}
+
+bool NodeService::unarchiveNode(const std::string& id) {
+    Node* node = find(id);
+    if (node == nullptr || !node->archived) {
+        return false;
+    }
+    node->archived = false;
+    const auto archived_tag = std::find(
+        node->tags.begin(), node->tags.end(), kArchivedTag);
+    if (archived_tag != node->tags.end()) {
+        node->tags.erase(archived_tag);
+    }
+    MarkUpdated(*node);
     return true;
 }
 

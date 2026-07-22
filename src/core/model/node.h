@@ -33,6 +33,7 @@ struct Node {
     Timestamp completedAt = 0;
     Timestamp trackedMilliseconds = 0;
     Timestamp timerStartedAt = 0;
+    bool archived = false;
 };
 
 struct ProjectStats {

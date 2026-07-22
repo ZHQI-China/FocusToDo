@@ -27,6 +27,7 @@ public:
     void setAlwaysOnTop(bool enabled) override;
     void setMinimalMode(bool enabled) override;
     bool takeMinimalModeExitRequest() override;
+    bool takeOpenMainWindowRequest() override;
     void minimize() override;
     void maximizeOrRestore() override;
     void requestClose() override;
@@ -49,6 +50,7 @@ private:
     void collapseEdgeDock();
     void expandEdgeDock();
     void clearEdgeDock(bool restoreWindow);
+    void setTrayIconVisible(bool visible);
 
     HWND window_ = nullptr;
     HINSTANCE instance_ = nullptr;
@@ -59,6 +61,7 @@ private:
     bool always_on_top_ = false;
     bool minimal_mode_ = false;
     bool minimal_mode_exit_requested_ = false;
+    bool open_main_window_requested_ = false;
     EdgeDock edge_dock_ = EdgeDock::None;
     RECT edge_expanded_rect_{};
     bool edge_dock_collapsed_ = false;
@@ -66,6 +69,8 @@ private:
     ULONGLONG edge_expanded_at_ = 0;
     bool running_ = false;
     bool imgui_initialized_ = false;
+    NOTIFYICONDATAW tray_icon_{};
+    bool tray_icon_visible_ = false;
 };
 
 } // namespace focustodo

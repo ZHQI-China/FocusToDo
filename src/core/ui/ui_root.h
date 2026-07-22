@@ -50,6 +50,8 @@ private:
     bool pending_add_node_ = false;
     std::string pending_add_parent_id_;
     std::string expand_node_id_after_add_;
+    std::string pending_archive_node_id_;
+    std::string pending_unarchive_node_id_;
     std::string pending_delete_node_id_;
     std::vector<NodeHistoryEntry> undo_history_;
     std::vector<NodeHistoryEntry> redo_history_;

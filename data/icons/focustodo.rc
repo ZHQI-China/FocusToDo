@@ -1,0 +1,4 @@
+#include "../../src/core/platform/windows/resource.h"
+
+// Reference-inspired multi-size icon for the app window and notification area.
+IDI_FOCUSTODO ICON "focustodo.ico"

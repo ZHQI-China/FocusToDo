@@ -65,9 +65,27 @@ int main() {
     assert(service.find(complex_id)->status == TaskStatus::Todo);
     assert(service.cycleTaskStatus(child_id));
     assert(service.find(complex_id)->status == TaskStatus::Done);
+    assert(service.canArchiveNode(complex_id));
+    assert(!service.canArchiveNode(child_id));
+    assert(service.archiveNode(complex_id));
+    assert(service.find(complex_id)->archived);
+    assert(std::find(
+        service.find(complex_id)->tags.begin(),
+        service.find(complex_id)->tags.end(), "#归档") !=
+        service.find(complex_id)->tags.end());
+    assert(service.find(child_id) != nullptr);
+    assert(!service.archiveNode(complex_id));
+    assert(service.unarchiveNode(complex_id));
+    assert(!service.find(complex_id)->archived);
+    assert(std::find(
+        service.find(complex_id)->tags.begin(),
+        service.find(complex_id)->tags.end(), "#归档") ==
+        service.find(complex_id)->tags.end());
+    assert(!service.unarchiveNode(complex_id));
 
     const std::string leaf_id =
         service.addNode("普通任务", NodeType::Task).id;
+    assert(!service.canArchiveNode(leaf_id));
     assert(service.cycleTaskStatus(leaf_id));
     assert(service.find(leaf_id)->status == TaskStatus::Done);
     assert(service.find(leaf_id)->completedAt > 0);

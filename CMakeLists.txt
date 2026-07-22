@@ -19,6 +19,8 @@ file(GLOB_RECURSE CORE_HEADERS CONFIGURE_DEPENDS
 # ==========================================
 if(WIN32)
     enable_language(RC)
+    set(WINDOWS_RESOURCES
+        ${CMAKE_SOURCE_DIR}/data/icons/focustodo.rc)
     # 显式指定 UTF-8 源文件和执行字符集（关闭 Beta UTF-8 后必须）
     add_compile_options(/utf-8)
     # ---------------- Windows 专属配置 (保持你原本的设定不变) ----------------
@@ -77,6 +79,7 @@ add_executable(FocusToDo
     ${CORE_SOURCES}
     ${CORE_HEADERS}
     ${IMGUI_SOURCES}
+    ${WINDOWS_RESOURCES}
 
 )
 

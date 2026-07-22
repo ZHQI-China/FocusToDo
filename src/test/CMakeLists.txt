@@ -18,12 +18,20 @@ foreach(CPP_FILE IN LISTS TEST_SOURCES)
         target_sources(${CPP_FILE_NAME} PRIVATE
             ${CMAKE_SOURCE_DIR}/src/core/service/node_service.cpp
             ${CMAKE_SOURCE_DIR}/src/core/service/timeline_service.cpp)
+        set_source_files_properties(
+            ${CMAKE_SOURCE_DIR}/src/core/service/node_service.cpp
+            ${CMAKE_SOURCE_DIR}/src/core/service/timeline_service.cpp
+            PROPERTIES OBJECT_DEPENDS "${CORE_HEADERS}")
     endif()
 
     if(CPP_FILE_NAME STREQUAL "test03-settings")
         target_sources(${CPP_FILE_NAME} PRIVATE
             ${CMAKE_SOURCE_DIR}/src/core/storage/json_repository.cpp
             ${CMAKE_SOURCE_DIR}/src/core/storage/font_character_repository.cpp)
+        set_source_files_properties(
+            ${CMAKE_SOURCE_DIR}/src/core/storage/json_repository.cpp
+            ${CMAKE_SOURCE_DIR}/src/core/storage/font_character_repository.cpp
+            PROPERTIES OBJECT_DEPENDS "${CORE_HEADERS}")
     endif()
 
     if(WIN32)
